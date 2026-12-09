@@ -290,3 +290,94 @@ export function actualPlan(index, number, fromLap) {
     .filter((stint) => stint.from > fromLap + 1 && stint.from <= index.lapCount)
     .map((stint) => ({ lap: stint.from - 1, compound: stint.compound }))
 }
+
+// ---------- live ----------
+
+// A gap or interval as the live timing writes it: "+8.790" and "+1:02.345" in seconds, "1 L" or "+2 LAPS" in laps,
+// "LAP 58" for the leader; null for anything else.
+export function parseLiveGap(value) {
+  if (value === null || value === undefined) return null
+  const text = String(value).trim()
+  if (/^LAP\s*\d+/i.test(text)) return { leader: true }
+  const laps = /^\+?(\d+)\s*L(?:APS?)?$/i.exec(text)
+  if (laps) return { laps: Number(laps[1]) }
+  const minutes = /^\+?(\d+):(\d{1,2}(?:\.\d+)?)$/.exec(text)
+  if (minutes) return { seconds: Number(minutes[1]) * 60 + Number(minutes[2]) }
+  const seconds = /^\+?(\d+(?:\.\d+)?)$/.exec(text)
+  if (seconds) return { seconds: Number(seconds[1]) }
+  return null
+}
+
+// The running cars of a live race in order, with where they are on the road in seconds: [{ number, pos, group,
+// time, car }]. Cars on the lead lap have their gap to the leader; lapped cars cannot be timed against the
+// leader, so each lap down is its own group, timed from its first car by the intervals. time is null when the
+// feed gives nothing to go on.
+export function liveOrder(view) {
+  const rows = []
+  for (const number of view?.order || []) {
+    const car = view.cars?.[number]
+    if (!car || car.retired || car.stopped) continue
+    const previous = rows[rows.length - 1] || null
+    const gap = parseLiveGap(car.gap)
+    const interval = parseLiveGap(car.interval)
+    let group = 0
+    let time = null
+    if (!previous || gap?.leader) time = 0
+    else if (gap?.seconds !== undefined) time = gap.seconds
+    else if (gap?.laps) {
+      group = gap.laps
+      if (previous.group !== group) time = 0
+      else if (previous.time !== null && interval?.seconds !== undefined) time = previous.time + interval.seconds
+    } else if (interval?.seconds !== undefined && previous.time !== null) {
+      group = previous.group
+      time = previous.time + interval.seconds
+    }
+    rows.push({ number: car.number, pos: car.position ?? rows.length + 1, group, time, car })
+  }
+  return rows
+}
+
+// The live pit board: where each running car would rejoin if it stopped now. The stop costs the circuit's
+// figure for the flag that is out (nothing under a red flag) plus `extra` seconds for a slow stop. Each row:
+// { number, pos, group, time, car, tyre: { compound, age, fresh }, rejoin: { position, lost, ahead, behind,
+// traffic, margin }, chances, undercutOn }. margin: how much more the stop could cost before losing a place
+// (minus: how much it is short).
+export function liveBoard(view, losses, { extra = 0 } = {}) {
+  const flag = view?.track?.flag
+  const neutral = flag === 'sc' || flag === 'vsc' || flag === 'red' ? flag : null
+  const loss = lossFor(losses, neutral) + (neutral === 'red' ? 0 : extra)
+  const rows = liveOrder(view)
+  const tyreOf = (car) => (car.tyre?.compound ? { compound: car.tyre.compound.toLowerCase(), age: car.tyre.laps ?? null, fresh: Boolean(car.tyre.fresh) } : null)
+  return {
+    neutral,
+    loss,
+    rows: rows.map((row, index) => {
+      const tyre = tyreOf(row.car)
+      if (row.time === null || row.car.inPit) return { ...row, tyre, rejoin: null, chances: [], undercutOn: null }
+      const projected = row.time + loss
+      const field = rows.filter((other) => other !== row && other.group === row.group && other.time !== null)
+      const aheadList = field.filter((other) => other.time <= projected).sort((a, b) => b.time - a.time)
+      const behindList = field.filter((other) => other.time > projected).sort((a, b) => a.time - b.time)
+      const position = rows.filter((other) => other.group < row.group).length + aheadList.length + 1
+      const next = field.filter((other) => other.time > row.time).sort((a, b) => a.time - b.time)[0] || null
+      const rejoin = {
+        position,
+        lost: position - (index + 1),
+        ahead: aheadList[0] ? { number: aheadList[0].number, gap: projected - aheadList[0].time } : null,
+        behind: behindList[0] ? { number: behindList[0].number, gap: behindList[0].time - projected } : null,
+        traffic: neutral !== 'red' && Boolean((aheadList[0] && projected - aheadList[0].time < TRAFFIC) || (behindList[0] && behindList[0].time - projected < TRAFFIC)),
+        margin: next ? next.time - row.time - loss : null
+      }
+      const chances = []
+      if (rejoin.lost === 0) chances.push('free')
+      if (neutral === 'sc' || neutral === 'vsc') chances.push('cheap')
+      const aheadCar = index > 0 ? rows[index - 1] : null
+      const aheadTyre = aheadCar ? tyreOf(aheadCar.car) : null
+      if (
+        neutral !== 'red' && aheadCar && aheadCar.group === row.group && aheadCar.time !== null &&
+        row.time - aheadCar.time <= UNDERCUT_RANGE && tyre?.age >= UNDERCUT_TYRE_AGE && aheadTyre?.age >= tyre.age
+      ) chances.push('undercut')
+      return { ...row, tyre, rejoin, chances, undercutOn: chances.includes('undercut') ? aheadCar.number : null }
+    })
+  }
+}

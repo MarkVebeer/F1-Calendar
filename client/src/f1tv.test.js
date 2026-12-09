@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { deflateRawSync } from 'node:zlib'
-import { connectScript, isExpired, parseToken, tokenInfo } from './f1tv'
+import { connectScript, linkScript, isExpired, parseToken, tokenInfo } from './f1tv'
 import { connectF1tv, createPositionBuffer, inflateTopic, latestCarData, positionSamples } from './f1tvFeed'
 
 const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -86,4 +86,34 @@ test('a token Formula 1 refuses (the socket closes before it opens) is reported,
   }
   connectF1tv({ token, WebSocketImpl: RefusedSocket, onStatus: (status) => statuses.push(status), onPositions() {}, onCarData() {} })
   return Promise.resolve().then(() => expect(statuses).toEqual(['connecting', 'rejected']))
+})
+
+test('the link script copies a link to the Live page with the sign-in after the #, and only on formula1.com', () => {
+  const script = linkScript('http://localhost:3001/live')
+  expect(script).toContain(String.raw`/(^|\.)formula1\.com$/.test(location.hostname)`)
+  expect(script).not.toMatch(/fetch|XMLHttpRequest|sendBeacon|location\.href\s*=/)
+  const cookie = `login-session=${encodeURIComponent(JSON.stringify({ data: { subscriptionToken: token } }))}`
+  const run = (hostname, copy) => {
+    const logged = []
+    const copied = []
+    const log = (text) => logged.push(text)
+    new Function('location', 'document', 'console', 'copy', script)(
+      { hostname }, { cookie }, { log, warn: log }, copy === false ? undefined : (text) => copied.push(text)
+    )
+    return { logged, copied }
+  }
+  const link = `http://localhost:3001/live#f1tv=${encodeURIComponent(token)}`
+
+  const page = run('f1tv.formula1.com')
+  expect(page.copied).toEqual([link])
+  expect(page.logged[0]).toStartWith('The link is copied.')
+  expect(page.logged[0]).toEndWith(`\n\n${link}`)
+  // Without the console's copy(), it prints the link to copy by hand.
+  expect(run('f1tv.formula1.com', false).logged[0]).toStartWith('Copy this link.')
+  // Elsewhere, nothing.
+  expect(run('f1tv-formula1xcom.example').copied).toEqual([])
+
+  // Pasted on the phone, the link gives the sign-in back.
+  expect(parseToken(link)).toBe(token)
+  expect(parseToken(`  ${link}  `)).toBe(token)
 })

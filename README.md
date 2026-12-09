@@ -347,6 +347,8 @@ Car positions and car data need an F1 TV subscription. The server never has one 
 3. Before the app renders, the page takes the token out of the address and keeps it in `localStorage`.
 4. While a session is shown, the page connects from the browser to Formula 1's live timing with that token and subscribes to `Position.z` and `CarData.z` only. Positions are played 1.5 seconds behind so they move smoothly.
 
+Phones and tablets cannot run a console script, so the sheet has a second one for them: run on F1 TV on a computer the same way, it copies (with the console's own `copy()`, and prints) the link `/live#f1tv=<token>` instead of opening it. The visitor sends it to themselves and opens it on the phone, or pastes it into the sheet there; the sheet warns that the link lets anyone who has it use their F1 TV account until it runs out.
+
 No password is ever asked for. The sheet also accepts the cookie's value pasted in. Disconnecting removes the token from the browser. The code is in `client/src/f1tv.js` (token) and `client/src/f1tvFeed.js` (connection).
 
 Whether Formula 1 accepts the token from a browser this way (as `access_token` on the WebSocket address) is checked by connecting, not known in advance. If it does not, the page says so and keeps showing the estimated map.

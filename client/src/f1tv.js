@@ -41,9 +41,18 @@ export function tokenInfo(token) {
 }
 
 // The token from what a visitor pastes: the token itself, the login-session cookie's value
-// ({"data":{"subscriptionToken":"…"}}, as stored or URL-encoded), or a whole "login-session=…" line.
+// ({"data":{"subscriptionToken":"…"}}, as stored or URL-encoded), a whole "login-session=…" line, or the
+// link the phone script copies (…/live#f1tv=…).
 export function parseToken(input) {
   let value = String(input || '').trim().replace(/^login-session=/, '')
+  const linked = value.match(/[#&]f1tv=([^&\s]+)/)
+  if (linked) {
+    try {
+      value = decodeURIComponent(linked[1])
+    } catch {
+      return null
+    }
+  }
   for (let round = 0; round < 2 && /%7B|%22/i.test(value); round += 1) {
     try {
       value = decodeURIComponent(value)
@@ -185,6 +194,38 @@ export function connectScript(liveUrl) {
     return console.warn('No F1 TV sign-in found. Sign in to F1 TV on this page, then run this again.');
   }
   location.href = ${JSON.stringify(liveUrl)} + '#f1tv=' + encodeURIComponent(token);
+})();
+`
+}
+
+// The script for another device, such as a phone, where nothing can be pasted into a console: run on F1 TV on
+// a computer, it copies a link to the Live page with the sign-in after the #, to send to yourself and open on
+// the phone (or paste on the Live page there). It uses the console's own copy(), and prints the link as well.
+export function linkScript(liveUrl) {
+  return `// F1 Calendar: copy a link that connects F1 TV on another device, such as your phone.
+// Reads your F1 TV sign-in on this page and copies the link. It sends it nowhere.
+(() => {
+  if (!/(^|\\.)formula1\\.com$/.test(location.hostname)) {
+    return console.warn('Run this on f1tv.formula1.com, signed in to F1 TV.');
+  }
+  const cookie = document.cookie.split('; ').find((part) => part.startsWith('login-session='));
+  let token = '';
+  try {
+    token = JSON.parse(decodeURIComponent(cookie.slice('login-session='.length))).data.subscriptionToken || '';
+  } catch {}
+  if (!token) {
+    return console.warn('No F1 TV sign-in found. Sign in to F1 TV on this page, then run this again.');
+  }
+  const link = ${JSON.stringify(liveUrl)} + '#f1tv=' + encodeURIComponent(token);
+  let copied = false;
+  try {
+    if (typeof copy === 'function') {
+      copy(link);
+      copied = true;
+    }
+  } catch {}
+  console.log((copied ? 'The link is copied. ' : 'Copy this link. ') +
+    'Send it only to yourself, then open it on your phone or paste it on the F1 Calendar Live page there:\\n\\n' + link);
 })();
 `
 }

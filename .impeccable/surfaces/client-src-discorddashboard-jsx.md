@@ -1,8 +1,8 @@
 ---
 version: 1
-slug: "client-src-dashboards-jsx"
-primary_target: "client/src/Dashboards.jsx"
-related_targets: ["client/src/dashboard.css","client/src/App.jsx"]
+slug: "client-src-discorddashboard-jsx"
+primary_target: "client/src/DiscordDashboard.jsx"
+related_targets: ["client/src/dashboardUi.jsx","client/src/AdminPanel.jsx","client/src/dashboard.css","client/src/App.jsx"]
 ---
 
 # Surface: Discord dashboard and admin panel

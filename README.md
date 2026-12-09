@@ -1,6 +1,6 @@
 # F1 Calendar
 
-A self-hosted Formula 1 calendar with a web frontend and Discord notifications. It follows the official F1 calendar feed, shows every weekend with its own track drawing, and can post session reminders and weather forecasts to your Discord servers.
+A self-hosted Formula 1 calendar with a web frontend and Discord notifications. It follows the official F1 calendar feed, shows every weekend with its own track drawing, keeps the results and championship standings of every session since 2023, and can post session reminders and weather forecasts to your Discord servers.
 
 The website, API, background jobs and Discord bot all run in a single [Bun](https://bun.sh) process backed by SQLite, so there is nothing else to host.
 
@@ -34,6 +34,13 @@ The website, API, background jobs and Discord bot all run in a single [Bun](http
 - Search by Grand Prix, country, city or circuit, including weekends hidden from the list.
 - Each visitor can pick a display timezone, remembered in their browser.
 
+**Results**
+- The classification of every session since 2023: practice, sprint qualifying, sprint, qualifying and race, with points, grid positions, gaps, lapped cars and retirements.
+- The drivers' and teams' standings after any round, with places gained or lost and the points each round added.
+- Choose a season, open any weekend and switch between its sessions. Every weekend and session has its own link to share, for example `/results#/2026/yas_marina/race`.
+- During a weekend the latest classification appears within about half an hour of a session. A provisional order from live timing fills in until the official race, sprint or qualifying result is published.
+- A finished weekend in the calendar links straight to its results.
+
 **Tracks**
 - Draws every circuit as its own SVG and PNG, served from the app itself.
 - Picks up new circuits automatically. If an external source goes away, existing tracks keep working.
@@ -58,6 +65,9 @@ F1 calendar feed ──── hourly ───▶ events matched to circuits ─
 Jolpica API ──────┐                         │                             └─▶ Discord
 bacinger GeoJSON ─┼── daily ───▶ circuit list + SVG/PNG drawings ──▶ /api/tracks
 OpenStreetMap ────┘
+
+Jolpica API ──┬── every 15 min ──▶ classifications + standings ──▶ SQLite ──▶ /api/results, /api/standings
+OpenF1 API ───┘
 ```
 
 | Job | When | What it does |
@@ -65,6 +75,7 @@ OpenStreetMap ────┘
 | Calendar sync | Startup and every hour | Downloads the feed, matches events to circuits and updates the races table |
 | Track sync | Startup and daily at 04:15 server time | Refreshes the circuit list and generates new or changed drawings |
 | Notifications | Every minute | Sends due session reminders and weather forecasts |
+| Results sync | Startup and every 15 minutes | Downloads classifications and standings that are due, within a small request budget per run |
 
 Requests are only ever served from local data. External sources are used by the background jobs, and when one fails the app keeps its last good copy.
 
@@ -137,7 +148,8 @@ You rarely need these. On Pelican they go in a `.env` file.
 | `CORS_ORIGIN` | `*` in production | Comma-separated allowed origins |
 | `COOKIE_SECURE` | Automatic | Forces the `Secure` cookie flag on or off |
 | `TRACK_DATA_DIR` | `<DATA_DIR>/tracks` | Where generated tracks are stored |
-| `JOLPICA_BASE_URL` | `https://api.jolpi.ca/ergast/f1` | Season schedule source |
+| `JOLPICA_BASE_URL` | `https://api.jolpi.ca/ergast/f1` | Season schedules, results and standings |
+| `OPENF1_BASE_URL` | `https://api.openf1.org/v1` | Practice and sprint qualifying classifications, team colours, and the provisional order before an official result |
 | `TRACK_GEOJSON_URL` | bacinger/f1-circuits on GitHub | Track geometry source |
 
 ## Deploy on Pelican Panel
@@ -288,6 +300,10 @@ Create an API key at [meteoblue](https://www.meteoblue.com/en/weather-api) and s
 
 The home page shows the current or next weekend at the top, followed by the list grouped by season. Select a card to see all of its sessions. The timezone is under **Settings**.
 
+### Results
+
+Open **Results** in the header, or `/results`. The page starts with the latest weekend and its podium; **Full results** and the session shortcuts open the whole classification. Below it are the season's other weekends. The season menu goes back to 2023, and **Standings** shows the drivers' and teams' championship after any round. In the calendar, a finished weekend has a **Results and points** link.
+
 ### Admin panel
 
 Open `/admin` on your site, for example `https://f1.example.com/admin`. There is no link to it on the page.
@@ -340,7 +356,7 @@ Everything that must survive an update lives in `DATA_DIR`:
 
 ```text
 data/
-├── f1calendar.db           races and custom events
+├── f1calendar.db           races, custom events, results and standings
 ├── f1calendar-admin.db     admin users and site settings
 ├── f1calendar-discord.db   Discord users, server settings and send logs
 ├── backups/                automatic backups taken before migrations
@@ -348,6 +364,8 @@ data/
 ```
 
 The calendar feed only reaches back a few weeks. The app keeps finished races it has already seen, so a new install starts with a short history that grows over time.
+
+Results work the other way: on its first start the app downloads every classification and standing since 2023 in the background. The sources allow only a few requests at a time, so this takes one to two hours, newest season first. The results page says so while a season is still downloading.
 
 ### Migrations
 
@@ -371,10 +389,14 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 | `GET /site-settings` | Public | Public list settings |
 | `GET /tracks/<id>.svg`, `GET /tracks/<id>.png` | Public | Track drawing |
 | `GET /tracks/meta` | Public | Track data attribution info |
+| `GET /results` | Public | The newest season with results: its weekends, their sessions and each weekend's latest top three |
+| `GET /results/:season` | Public | The same for one season |
+| `GET /results/:season/:weekend` | Public | Every session of one weekend with its classification. `:weekend` is the round number or the weekend key, for example `yas_marina` |
+| `GET /standings/:season?round=N` | Public | Drivers' and teams' standings after a round, the latest by default |
 | `POST /admin/login`, `POST /admin/logout`, `GET /admin/me` | Admin session | Admin sign-in and status |
 | `POST /admin/change-password` | Admin | Change the password |
 | `PUT /admin/site-settings` | Admin | Update list settings |
-| `POST /admin/sync` | Admin | Refresh the calendar |
+| `POST /admin/sync` | Admin | Refresh the calendar, and the results in the background |
 | `GET`, `POST /admin/custom-events`, `DELETE /admin/custom-events/:id` | Admin | Manage custom events |
 | `GET /discord/login`, `GET /discord/callback`, `POST /discord/logout`, `GET /discord/me` | Discord session | Discord sign-in and status |
 | `GET /discord/admin-guilds` | Discord | Servers you can manage |
@@ -387,7 +409,8 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 
 ```text
 client/                 React frontend (Vite)
-  src/App.jsx           pages, admin panel and Discord dashboard
+  src/App.jsx           pages: calendar, results, Discord dashboard and admin panel
+  src/Results.jsx       results and standings page
   src/weekends.js       weekend timeline and season grouping
 deploy/                 zero-downtime deploy supervisor
 pelican/                Pelican egg
@@ -407,6 +430,7 @@ server/
   weatherWorker.js      weather forecasts
   meteoblueService.js   meteoblue client
   tracks/               circuit list and drawing generation
+  results/              results and standings: sources, sync job, storage and API
   data/seed/            committed circuits and drawings
   data/overrides/       optional manual track lines
 startprod.js            production entry point
@@ -436,13 +460,15 @@ startprod.js            production entry point
 | Discord says the redirect URI is invalid | The redirect in the Developer Portal must match `<PUBLIC_URL>/api/discord/callback` exactly |
 | Notifications arrive without a track image | `PUBLIC_URL` must be reachable from the internet over HTTPS |
 | A server is missing from the Discord dashboard | You must own it or have the Administrator permission, then invite the bot |
+| The results page says results are on their way | The first download of the results history is still running. Look for console lines that start with `Results` |
 | The admin password changed back | `ADMIN_PASSWORD` is applied on every start. Update it there |
 | A new panel variable is missing on Pelican | Update the egg in the admin area, then check the **Startup** tab |
 | The app stops with `Migration ... failed` | Read the logged reason. The failed migration was rolled back, and a backup is in `data/backups/` |
 
 ## Credits and licences
 
-- Season schedules from the [Jolpica F1 API](https://github.com/jolpica/jolpica-f1).
+- Season schedules, results and standings from the [Jolpica F1 API](https://github.com/jolpica/jolpica-f1).
+- Practice and sprint qualifying classifications and team colours from [OpenF1](https://openf1.org).
 - Track geometry from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT licence, included at [`server/data/seed/f1-circuits.LICENSE.md`](server/data/seed/f1-circuits.LICENSE.md).
 - Fallback track geometry from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, ODbL. The site shows this credit whenever such a track is in use.
 - Weather data from [meteoblue](https://www.meteoblue.com).

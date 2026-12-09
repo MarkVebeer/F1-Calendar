@@ -196,6 +196,62 @@ components:
     textColor: "{colors.timing-white}"
     rounded: "{rounded.row-item}"
     height: "38px"
+  page-switch:
+    backgroundColor: "{colors.raised-graphite}"
+    rounded: "{rounded.inner}"
+    padding: "4px"
+  page-switch-current:
+    backgroundColor: "{colors.garage-graphite}"
+    textColor: "{colors.timing-white}"
+    rounded: "{rounded.row-item}"
+    padding: "0 18px"
+    height: "36px"
+  header-link:
+    backgroundColor: "{colors.garage-graphite}"
+    textColor: "{colors.timing-white}"
+    rounded: "{rounded.pill}"
+    padding: "0 14px"
+    height: "44px"
+  picker:
+    backgroundColor: "{colors.garage-graphite}"
+    textColor: "{colors.timing-white}"
+    rounded: "{rounded.inner}"
+    padding: "0 40px 0 14px"
+    height: "46px"
+  timing-row:
+    textColor: "{colors.timing-white}"
+    padding: "10px 0 10px 12px"
+  team-dot:
+    rounded: "{rounded.pill}"
+    size: "8px"
+  change-mark:
+    textColor: "{colors.telemetry-grey}"
+  session-link:
+    textColor: "{colors.timing-white}"
+    rounded: "{rounded.pill}"
+    padding: "0 12px"
+    height: "32px"
+  session-tab-selected:
+    backgroundColor: "{colors.garage-graphite}"
+    textColor: "{colors.timing-white}"
+    rounded: "{rounded.row-item}"
+    height: "38px"
+  standings-block:
+    backgroundColor: "{colors.garage-graphite}"
+    textColor: "{colors.timing-white}"
+    rounded: "{rounded.card}"
+    padding: "16px 16px 6px"
+  sheet-link:
+    backgroundColor: "{colors.raised-graphite}"
+    textColor: "{colors.timing-white}"
+    rounded: "{rounded.inner}"
+    padding: "10px 12px 10px 16px"
+    height: "60px"
+  sheet-results:
+    backgroundColor: "{colors.garage-graphite}"
+    textColor: "{colors.timing-white}"
+    rounded: "{rounded.card}"
+    width: "min(720px, calc(100vw - 32px))"
 ---
 
 # Design System: F1 Calendar
@@ -207,6 +263,8 @@ components:
 F1 Calendar looks the way a fan expects an F1 schedule product to look, and is built better than the ones they already use. It is the category standard, chosen on purpose and played straight: flat cards on a calm tinted ground, one racing-red accent of our own, big tabular numbers for the countdown, and the circuit drawing as the only illustration. There is no novelty world and no smuggled quirk. The ambition lives in the finish: even spacing, numbers that never jitter, 44px tap targets, short purposeful motion, and two themes that are equally considered.
 
 The page answers one question first: what is next, and when, in my timezone. The featured card for the next weekend owns the top of the page (Grand Prix name, a status chip, a day/hour/minute countdown, the circuit drawing, and the weekend's sessions by day with weather). Everything else recedes: the season list is a compact dated list of rows, finished weekends stay in place and dim, and the weekend detail opens in a sheet (a centred modal on desktop, a bottom sheet on phones). Density is generous on the featured card and compact in the list.
+
+The Results page is the same language turned around: it leads with what just happened (the latest weekend's featured card with its podium), then the season's other weekends as the same dated rows, each with a podium line. A weekend's full classifications open in the sheet, one session at a time behind session tabs, and the drivers' and teams' standings sit behind a Races / Standings switch. Every classification shares one rhythm, the timing column. A switch in the header moves between Calendar and Results.
 
 Light and dark are equals. The page follows the system theme by default; a header switch sets a remembered manual choice (stored before first paint, so there is no flash), and settings offer System, Light and Dark. Each theme has its own tinted neutrals and its own accent-text and state shades tuned for contrast; neither is a filter over the other.
 
@@ -244,12 +302,17 @@ Each light token mirrors a dark role one-for-one with its own tinted value: **Pa
 - **Starting Amber** (amber-dark / amber-light, on amber-tint-dark / amber-tint-light): starting soon. The Starting soon chip and the "In N min" marker.
 - **Focus Blue** (focus-blue-dark / focus-blue-light): the 2px focus-visible outline only.
 
+### Data
+- **Team colour** (from the results feed, per team, not a token): the 8px team dot beside a driver or team name in the podium, podium lines, timing tables and standings. A team without a valid colour gets a tertiary-grey dot. Places gained or lost are marked in secondary grey, never green or red.
+
 ### Named Rules
 **The One Red Fill Rule.** Racing Red fills one thing per view: the Next chip on the featured card, or the primary action of a panel. Red as text marks identity (the wordmark) and "what's next" (the next session, the date blocks), never decoration.
 
 **The State Colour Rule.** Green means live now, amber means starting soon, and red is never a state colour. Finished sessions and weekends are shown by dimming to tertiary text, not by colour.
 
 **The Twin Theme Rule.** Every colour token has a value for both themes. Accent text, state colours, focus and the sheet shadow are re-tuned for light, not reused.
+
+**The One Data Colour Rule.** A team's colour appears only as its 8px dot. Names, figures, rows and cells stay neutral, and up / down change marks are grey chevrons with a count: a place gained or lost is a fact, not good or bad news.
 
 ## Typography
 
@@ -279,7 +342,7 @@ Weekend names are never shown in the feed's all caps. An all-caps name is title-
 
 ## Layout
 
-One centred column, max 1040px, with a 16px gutter on phones and 24px from 720px. Top to bottom: header (wordmark left; theme switch and settings icon buttons right), an optional timezone notice, a full-width search field, the featured card, then one section per season with a 22px title and a list of rows, then a footer above a hairline.
+One centred column, max 1040px, with a 16px gutter on phones and 24px from 720px. Top to bottom: header (wordmark left; the Discord reminders link, theme switch and settings icon buttons right; the Calendar / Results switch on its own row below on phones, beside the wordmark from 720px), an optional timezone notice, a full-width search field, the featured card, then one section per season with a 22px title and a list of rows, then a footer above a hairline.
 
 Spacing runs on 4px steps (4, 8, 12, 16, 20, 24) with a few deliberate larger gaps: 18px between featured-card blocks, 36px above each season, 40px above the footer. List rows sit 8px apart.
 
@@ -289,20 +352,29 @@ Responsive behaviour:
 - **From 720px:** 24px gutter, 16px body, 28px featured padding, and the season list becomes two equal columns whose paired rows share one height.
 - **From 960px:** the featured card splits into intro and status on the left and the circuit drawing (260px tall) on the right, with the schedule spanning below. The whole schedule block (heading with the timezone chip, day dividers and rows) keeps one 720px measure, so name and time stay within one glance; inside it each day becomes a 200px heading column beside its session list.
 
+The Results page keeps the same column and header. Under the header, a control row (the season picker and a Races / Standings segmented control, side by side, 8px apart, 20px above the content). Races shows the featured result card, then the season's weekends as season rows. Standings shows a round picker, a one-line meta, then the tables in standings blocks.
+
+Results responsive behaviour:
+- **Header up to 560px:** the Discord reminders link shortens to "Reminders".
+- **From 720px:** the page switch moves into the header row beside the wordmark (24px column gap); the control rows shrink to their content instead of filling the width; standings blocks pad 20px.
+- **From 960px:** the featured result card puts the intro above the podium on the left and the circuit drawing on the right; standings show the drivers' and teams' tables side by side (1.2fr / 1fr, 16px apart) and the Drivers / Teams switch disappears. Below 960px only one table shows, chosen with that switch, and the table's own heading is visually hidden because the switch names it.
+- **Timing tables** respond to their own width, not the viewport: a size container switches a table to its wide columns at 540px.
+- **Season rows on Results** respond to their own body width: below 300px the podium line drops the third name and uses session codes.
+
 ## Elevation & Depth
 
-Flat, tonal layering. Depth comes from surface steps (background, then card, then raised layer) and hairline dividers. The two shadows in the system are both responses to state: the open sheet floats over a dimmed backdrop, and the selected theme segment lifts slightly off its track.
+Flat, tonal layering. Depth comes from surface steps (background, then card, then raised layer) and hairline dividers. The two shadows in the system are both responses to state: the open sheet floats over a dimmed backdrop, and the selected segment lifts slightly off its track (the theme control, the header page switch, the Races / Standings and Drivers / Teams switches, and the sheet's session tabs).
 
 ### Shadow Vocabulary
 - **Sheet** (`0 24px 64px rgba(0,0,0,0.5)` in dark, `0 24px 64px rgba(17,19,23,0.18)` in light): the open weekend or settings sheet only, over a backdrop of `rgba(4,5,7,0.62)` dark / `rgba(17,19,23,0.38)` light.
-- **Selected segment** (`0 1px 3px rgba(0,0,0,0.18)`): the checked option in the theme segmented control.
+- **Selected segment** (`0 1px 3px rgba(0,0,0,0.18)`): the checked option in any segmented control, the current page in the header switch and the selected session tab.
 
 ### Named Rules
 **The Flat-By-Default Rule.** Cards and rows sit flat on the ground. Lift is a response to state (an open sheet, a selected segment), never decoration, and never a glow.
 
 ## Shapes
 
-Friendly, rounded geometry on two main radii. Large containers (the featured card, sheets, state panels) use generous 16px corners; the phone bottom sheet uses 20px top corners. Everything inside or below card scale (season rows, countdown cells, fields, buttons, icon buttons, the segmented track, the timezone list) uses 10px. Items inside those (session rows, segments, the search clear button) step down to 8px. Chips, tags and the timezone chip are full pills. Dividers are 1px hairlines; the season row's date block is separated by a vertical hairline.
+Friendly, rounded geometry on two main radii. Large containers (the featured card, sheets, state panels) use generous 16px corners; the phone bottom sheet uses 20px top corners. Everything inside or below card scale (season rows, countdown cells, fields, buttons, icon buttons, the segmented track, the timezone list) uses 10px. Items inside those (session rows, segments, the search clear button) step down to 8px. The Results additions follow the same steps: standings blocks 16px; pickers, the page-switch track and sheet links 10px; page-switch segments and session tabs 8px. Chips, tags, the timezone chip, session shortcuts and the header's Discord reminders link are full pills; the team dot is a full circle (8px). Dividers are 1px hairlines; the season row's date block is separated by a vertical hairline.
 
 The circuit drawing is a single rounded-join, round-cap stroke in the current text colour with no fill, fitted to a tight box with 6% padding so every circuit fills its frame the same way. Stroke width is a share of the drawing's longer side (2.2% on the featured card and sheet, 5% on 56px row thumbnails, so small drawings stay legible). A missing layout shows a dashed hairline box with plain text.
 
@@ -333,24 +405,52 @@ Icons are one stroke family: 24px grid, 1.75 stroke, round caps and joins, curre
 - **Focus:** the border shifts to tertiary grey (150ms); the input itself draws no outline.
 - **Clear:** a 36px icon button with 8px corners appears while there is a query.
 
+- **Picker:** a native select dressed as a field (the platform's own list on phones): card surface, hairline border, 10px corners, 46px tall, 16px 650 text, a secondary chevron at the right. Hover shifts the border to tertiary grey; focus draws the 2px Focus Blue outline around the whole field. When the full option text is long ("Round 12 · Dutch Grand Prix"), the closed picker shows a short overlay value ("Round 12") and sizes to it.
+
 ### Navigation
-- **Header:** wordmark left, two icon buttons right (sun or moon to switch theme, a sliders icon for settings). No nav bar; weekends deep-link by hash (`#/2026/losail`) and open the weekend sheet.
+- **Header:** wordmark left; right, a Discord reminders link (a neutral card-surface pill, 44px, bell icon, "Reminders" up to 560px) and two icon buttons (sun or moon to switch theme, a sliders icon for settings). On the calendar the wordmark is the page heading; on other pages it links home. Weekends deep-link by hash (`#/2026/losail`) and open the weekend sheet.
+- **Page switch:** the header carries the one navigation control, a Calendar / Results switch built as the segmented control with links for segments: a raised 4px track, two equal 36px segments (14px 600, secondary text, 0 18px), the current page lifted onto the card surface with the selected-segment shadow, a 44px tap area. It sits on its own full-width row under the wordmark on phones and beside the wordmark from 720px. There is no bottom tab bar.
 
 ### Season Row (signature)
 A whole-row link on the card surface, 10px corners, at least 72px tall: a date block (three-letter month in Racing Red Text, uppercase 11px; days at 15px 750) behind a vertical hairline, then the weekend name, a meta line (circuit and location) and tags, then a 56px circuit thumbnail in secondary grey and a chevron. Hover raises the fill. Finished rows stay in place and dim names, dates, meta and drawing to secondary and tertiary text.
 
+A weekend across two months shows both months ("Apr–May", days "30–3"); the centred month label breaks after the dash, one month over the other, rather than running through the hairline. On the Results page the same row carries a podium line under the meta: the session (700, secondary), then the top three as team dot plus name (600, primary), 12px apart; a weekend without results says so in tertiary.
+
 ### Weekend Schedule (signature)
 A "Schedule" heading with the timezone chip, then one section per day: an uppercase day heading with that day's weather (glyph, high in primary 700, low and rain in secondary), and 44px session rows in three columns (a 58px code column, the session name with any Live / In N min / Next marker, and the time in 700). Only FP1, FP2, FP3 and SQ show a code block (raised fill, 6px corners, 12px 700); Qualifying, Race and Sprint leave the code column empty and unstyled. The session the countdown points at is marked by a 700-weight name and a "Next" label in Racing Red Text, with no fill. The session a deep link points at gets the raised row fill. Live sessions colour their code block green; date-only sessions read "TBC" in tertiary. On desktop the whole schedule keeps a 720px measure.
 
+### Timing Column (signature)
+Every classification reads the same way: position, team dot, name, then the figure that decides the order, right-aligned. The podium, the sheet's session tables and the standings all share it. Tables are real tables, 15px, line-height 1.3, rows split by 1px hairlines, cells 10px top and bottom with 12px between columns, every cell starting on the name's first line.
+- **Head:** 12px 600 secondary, sentence case ("Pos", "Driver", "Time", "Pts"), above a hairline.
+- **Position:** 700, right-aligned in a 36px column. An unclassified driver shows a small label instead (DNF, DSQ: 11px 700, tertiary), and the row's name and position drop to secondary 550.
+- **Name:** the 8px team dot, centred on the name's first line, 12px before a 600-weight name.
+- **Figure:** 700, right-aligned, no wrapping. Supporting figures (grid, laps, Q1, Q2, gap) are secondary and right-aligned; the team column is secondary text. Missing figures say "No time" in tertiary rather than leaving a blank.
+- **Narrow and wide:** each table is its own size container. Narrow, the team sits under the name (13px secondary) and only the deciding figure stays. From 540px wide, the team, grid, laps and every qualifying part get their own columns.
+- **Fastest lap:** a 15px clock icon in secondary grey follows the name (wide) or the team (narrow), and a key under race and sprint tables spells it out ("Fastest lap: driver, time", 13px secondary, clock icon first), so the mark never needs a tooltip.
+
+### Team Dot and Change Marks
+- **Team dot:** an 8px circle in the team's colour, the only data colour on the page (see The One Data Colour Rule). Decorative to assistive tech; the team is always named in text as well.
+- **Change mark:** a 14px chevron up or down with the number of places (12px 700), in secondary grey for both directions, with a spoken label. It follows the grid position in race tables and sits under the position in standings.
+
+### Podium
+The top three of the latest session in the featured result card: the timing column at a larger size. A title line names the session (16px 700) and its day (500, secondary), with a Provisional tag while results are unconfirmed. Each row puts the position (22px 800, right-aligned in 28px), the team dot, the driver (16px 650) and the figure (16px 700) on one line, the team under the name in 13px secondary; rows 10px top and bottom, split by hairlines. The winner shows the time, the others the gap (practice: best lap; qualifying: best time). Below it the red Full results button (the view's one red fill) and session shortcuts: 32px pills with a hairline border, 13px 650, a 44px tap area, tertiary when a session has no results yet, a live dot when live.
+
+### Standings
+After a round picker and a one-line meta ("Final standings, after the Abu Dhabi Grand Prix…"), the drivers' and teams' tables each sit in a standings block (card surface, 16px corners, 16px 16px 6px padding; 20px 20px 8px from 720px) with a 17px 700 title. Rows use the timing column with the position's change mark under it, and points (16px 700) over the points that round added ("+25", 12px 600 secondary; a blank line when none, so every row keeps one height). Below 960px a Drivers / Teams segmented control shows one table at a time; from 960px both sit side by side and the switch goes away.
+
 ### Sheet
 A native dialog on the card surface: centred, up to 600px wide and 88vh tall, 16px corners and the sheet shadow on desktop; full-width bottom sheet with 20px top corners and a grabber on phones. Head (title in Title type, meta lines, close icon button) above a hairline; scrolling body with contained overscroll. Opening moves focus to the title. The weekend sheet shows the circuit drawing (170px), the schedule and a footer link; the settings sheet holds Theme (segmented System / Light / Dark), Timezone (search field and a bordered radio list) and Discord reminders.
+
+- **Results sheet:** the same sheet up to 720px wide (a full-width bottom sheet on phones), with the weekend's session tabs, one session's classification at a time, the fastest-lap key and a sheet link to the standings after that round. A session panel heads with the session name (17px 700) and a 13px secondary note; loading shows 44px raised skeleton bars; an empty or failed session is a raised 10px panel in secondary text, with a small primary Try again when it failed.
+- **Session tabs:** the segmented control with one equal segment per session (FP1, FP2, FP3, Q, Race, or the sprint set), 38px, 14px 650, secondary text; the selected tab lifts onto the card surface; a session without results is tertiary, a live one carries the live dot. Arrow keys, Home and End move between tabs. The bar is sticky at the top of the sheet body; rows scroll under a 12px band that fades from the card surface to transparent, so nothing is cut flush against the tabs, and at rest the band covers only the sheet's own gap.
+- **Sheet link:** a way on from a sheet (from the calendar's weekend sheet to its results, from the results sheet to the standings after the round): a whole-row link on the raised layer, 10px corners, at least 60px tall, a 650 title over a 13px secondary line, a tertiary chevron at the right; hover mixes 6% of the text colour into the fill.
 
 ### Motion
 Four motions, all on `transform`, `opacity` or a stroke offset, all off under `prefers-reduced-motion` (hover transitions included):
 - **Circuit draw-in:** on the featured card only, a 16%-opacity copy of the circuit holds its place while the full line traces itself once (1400ms, ease-out, 120ms delay).
 - **Sheet in / out:** 260ms ease-out in (rise 8px and settle from 0.985 scale); 170ms ease-in out. On phones it slides up from the bottom (300ms) and back down. The backdrop fades with it.
 - **Live pulse:** the live dot breathes to 35% opacity on a 1.6s loop.
-- **Hover:** 150ms colour and background transitions on rows, icon buttons, fields and buttons.
+- **Hover:** 150ms colour and background transitions on rows, icon buttons, fields and buttons, and on the page switch, pickers, session shortcuts, session tabs and sheet links.
 The countdown itself does not animate; its numbers simply change, and it is announced on demand, not every second.
 
 ## Do's and Don'ts
@@ -365,10 +465,13 @@ The countdown itself does not animate; its numbers simply change, and it is anno
 - **Do** dim finished sessions and weekends in place rather than hiding or recolouring them.
 - **Do** keep motion short and purposeful, on transform and opacity, and turn all of it off under `prefers-reduced-motion`.
 - **Do** show weather only where it is real data, and label missing data plainly ("Times TBC", "Track layout unavailable").
+- **Do** set every classification in the timing column (position, team dot, name, deciding figure right-aligned), and let each table choose its narrow or wide columns from its own width.
+- **Do** use the segmented control for every switch between views (pages, Races / Standings, Drivers / Teams, sessions).
 
 ### Don't:
 - **Don't** imitate Formula 1's brand: no exact F1 red (#E10600), no F1 logo, no imitation of its proprietary typeface.
 - **Don't** use red for state: live is green, soon is amber, done is dimmed.
+- **Don't** use team colours beyond the 8px dot, and don't colour places gained or lost green or red.
 - **Don't** add shadows to cards or rows, or any glow; depth is tonal.
 - **Don't** use gamer or neon styling: no glowing edges or neon accents.
 - **Don't** ship cheap animation: no bounces, no long fades, no decorative motion on every element, nothing that stutters on a phone.

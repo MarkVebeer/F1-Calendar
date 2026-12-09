@@ -16,7 +16,7 @@ The audience is Hungarian, but the interface stays in English: F1 terminology re
 
 ## Product Purpose
 
-F1 Calendar follows the official F1 calendar feed and shows every race weekend with its sessions, a live countdown to the next one, and a drawing of the circuit. The same app posts session reminders and weather forecasts to Discord servers. Success: a fan can see what is next and when in their own timezone at a glance, and a Discord community is reminded in time without anyone posting it by hand.
+F1 Calendar follows the official F1 calendar feed and shows every race weekend with its sessions, a live countdown to the next one, and a drawing of the circuit. Its results page keeps the classification of every session and the championship standings since 2023. The same app posts session reminders and weather forecasts to Discord servers. Success: a fan can see what is next and when in their own timezone at a glance, can see who won soon after a session, and a Discord community is reminded in time without anyone posting it by hand.
 
 ## Positioning
 
@@ -29,7 +29,7 @@ Unlike the official F1 app or a Google Calendar import, it meets the community w
 
 ## Operating Context
 
-- Visitors usually open the site from a Discord reminder or a shared link, often on a phone, close to the start of a session.
+- Visitors usually open the site from a Discord reminder or a shared link, often on a phone, close to the start of a session, or right after one to see the result.
 - Discord server admins sign in with Discord and set up channels, reminder lead times, role mentions per session type and the weather channel on the Discord dashboard.
 - The site owner uses the admin panel to add custom events, force a calendar refresh, and choose how many finished weekends stay listed.
 - The project runs as a single Bun process with SQLite. On Pelican it deploys every push to `main` automatically without downtime and reports build status to GitHub. The site footer shows the build number and commit.
@@ -37,12 +37,13 @@ Unlike the official F1 app or a Google Calendar import, it meets the community w
 ## Capabilities and Constraints
 
 - **Calendar:** practice, qualifying, sprint and race sessions synced hourly from the official F1 calendar feed, grouped into race weekends and seasons, with the current or next weekend highlighted with a countdown. Finished weekends appear dimmed. Search covers Grand Prix, country, city and circuit. Each visitor's timezone is remembered in their browser.
+- **Results:** the classification of every session since 2023 (practice, sprint qualifying, sprint, qualifying, race) with points, and the drivers' and teams' standings after any round with places gained and points scored, by season and race weekend. A background job downloads them from Jolpica F1 and OpenF1 into the local database; OpenF1's provisional order stands in until the official race, sprint or qualifying classification is published. Each weekend and session has a shareable link.
 - **Tracks:** every circuit is drawn as its own SVG and PNG, generated from bacinger/f1-circuits GeoJSON, Jolpica and OpenStreetMap, and served from the app. If a source fails, the last good copy stays.
 - **Discord:** OAuth sign-in, per-server configuration, several reminders per server, role mentions per session type, and weekend and race-day weather via Meteoblue.
 - **Admin:** custom events, a forced sync, site settings, and an admin password synced from the panel.
 - **Planned:** the weekend and race-day weather forecasts will also appear on the site, not only in Discord.
 - **Constraints:** requests are served only from local data. External sources are used by background jobs only. Database migrations must be additive (expand-only), because two releases share the database during a deploy. Nothing in the project claims to be official or affiliated with Formula 1, and future work must not imply it.
-- **Terminology:** Grand Prix, race weekend, session (practice, qualifying, sprint, race), custom event, season.
+- **Terminology:** Grand Prix, race weekend, session (practice, qualifying, sprint, race), custom event, season, round, classification, standings (drivers and teams), provisional.
 
 ## Brand Commitments
 
@@ -59,6 +60,7 @@ Unlike the official F1 app or a Google Calendar import, it meets the community w
 - Circuit drawings: `server/data/seed/tracks/*.svg` and `*.png`, with the circuit list in `server/data/seed/circuits.json`.
 - Credits and licences: OpenStreetMap attribution (shown in the footer when relevant), `server/data/seed/f1-circuits.LICENSE.md`, and the project `LICENSE` (MIT).
 - Live data: the real F1 calendar, synced hourly (around 147 events in the current feed).
+- Results data: Jolpica F1 (classifications, points, standings) and OpenF1 (practice, sprint qualifying, team colours, provisional order), credited in the results page footer.
 - No testimonials, user counts, server counts or press exist. Future work must not invent them.
 
 ## Product Principles

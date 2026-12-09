@@ -324,6 +324,8 @@ Open **Live** in the header, or `/live`. While a session is on it shows the timi
 
 The page is usually a little ahead of the TV picture, so it can show an overtake before you see it.
 
+If updates stop coming, the page says so: an amber note when the timing data is more than 30 seconds old, and a red one, with the last data dimmed and its time shown, when the connection to the site or the server's connection to F1 is lost. It reconnects by itself.
+
 ### Admin panel
 
 Open `/admin` on your site, for example `https://f1.example.com/admin`. There is no link to it on the page.
@@ -414,7 +416,7 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 | `GET /results/:season/:weekend` | Public | Every session of one weekend with its classification. `:weekend` is the round number or the weekend key, for example `yas_marina` |
 | `GET /standings/:season?round=N` | Public | Drivers' and teams' standings after a round, the latest by default |
 | `GET /live` | Public | The live session as it stands: status (`idle`, `connecting`, `waiting`, `live`, `unavailable`), the scheduled and next sessions, and the timing view |
-| `GET /live/stream` | Public | Server-Sent Events: a `snapshot` event, then `patch` events with what changed |
+| `GET /live/stream` | Public | Server-Sent Events: a `snapshot` event, then `patch` events with what changed, and a `health` event every 5 seconds (feed connected, last feed message) |
 | `POST /admin/login`, `POST /admin/logout`, `GET /admin/me` | Admin session | Admin sign-in and status |
 | `POST /admin/change-password` | Admin | Change the password |
 | `PUT /admin/site-settings` | Admin | Update list settings |

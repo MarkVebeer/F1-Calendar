@@ -587,3 +587,57 @@
     transition: background-color 400ms var(--ease-out);
   }
 }
+
+/* ---------- freshness ---------- */
+
+/* Empty while all is well (it stays in the page so the status region exists before anything is said). */
+.live-freshness:empty {
+  display: none;
+}
+
+.live-freshness {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--radius-inner);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.live-freshness svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.live-freshness--delayed {
+  background: var(--soon-bg);
+  color: var(--soon);
+}
+
+.live-freshness--delayed p {
+  color: var(--text);
+}
+
+.live-freshness--lost {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent-text);
+}
+
+.live-freshness--lost p {
+  color: var(--text);
+}
+
+/* Lost updates: the last state stays readable, but plainly not current. */
+.live-layout.is-stale .live-head,
+.live-layout.is-stale .live-section {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-head,
+  .live-section {
+    transition: opacity 300ms var(--ease-out);
+  }
+}

@@ -14,6 +14,8 @@ const STAY_AFTER = 30 * MINUTE;
 // A session the feed has not called finished yet (red flags, delays) keeps the connection for up to this long.
 const LONGEST_SESSION = 5 * 60 * MINUTE;
 const BROADCAST_MS = 500;
+// How often the page hears that the server and its feed are still there, even when nothing changed.
+const HEALTH_MS = 5 * 1000;
 const CHECK_MS = 30 * 1000;
 const RETRY_MS = [5, 15, 30, 60].map((seconds) => seconds * 1000);
 // The feed still shows the last session until it moves on to the next; one that started this far
@@ -40,6 +42,8 @@ function createLiveService({ findSessions, openSource, recorder = null, now = Da
   let finishedAt = null;
   let dirty = false;
   let updatedAt = null;
+  // When the feed last sent anything at all (its heartbeat included): the page's measure of fresh data.
+  let lastFeedAt = null;
   const listeners = new Set();
   let broadcastTimer = null;
   let checkTimer = null;
@@ -57,6 +61,16 @@ function createLiveService({ findSessions, openSource, recorder = null, now = Da
     return failures > 0 ? 'unavailable' : 'connecting';
   }
 
+  // Whether the feed connection is up and when it last spoke, stamped with the server's own time so the page
+  // can tell how old the data is without trusting its own clock.
+  function health() {
+    return {
+      connected,
+      lastFeedAt: lastFeedAt === null ? null : new Date(lastFeedAt).toISOString(),
+      at: new Date(now()).toISOString()
+    };
+  }
+
   // What GET /api/live answers, and the first event of every stream.
   function snapshot() {
     const current = status();
@@ -67,6 +81,7 @@ function createLiveService({ findSessions, openSource, recorder = null, now = Da
       seq,
       updatedAt,
       error: current === 'unavailable' ? 'The live timing feed is not answering. Trying again.' : null,
+      health: health(),
       view: current === 'live' ? view : null
     };
   }
@@ -82,8 +97,21 @@ function createLiveService({ findSessions, openSource, recorder = null, now = Da
   }
 
   // Sends the page what changed since the last send. A change of status sends the whole page instead.
+  // Every HEALTH_MS, and at once when the feed connection drops or comes back, a "health" event follows.
   let sentStatus = 'idle';
+  let sentConnected = false;
+  let healthSentAt = 0;
   function broadcast() {
+    sendChanges();
+    const nowMs = now();
+    if (scheduled && (connected !== sentConnected || nowMs - healthSentAt >= HEALTH_MS)) {
+      sentConnected = connected;
+      healthSentAt = nowMs;
+      emit('health', health());
+    }
+  }
+
+  function sendChanges() {
     if (dirty && state) {
       view = buildView(state);
       dirty = false;
@@ -111,6 +139,7 @@ function createLiveService({ findSessions, openSource, recorder = null, now = Da
     finishedAt = null;
     dirty = false;
     updatedAt = null;
+    lastFeedAt = null;
   }
 
   function disconnect() {
@@ -136,15 +165,20 @@ function createLiveService({ findSessions, openSource, recorder = null, now = Da
         lastError = null;
         state = fromSnapshot(snapshotState);
         dirty = true;
-        updatedAt = new Date(now()).toISOString();
+        lastFeedAt = now();
+        updatedAt = new Date(lastFeedAt).toISOString();
         recorder?.write({ at: updatedAt, snapshot: snapshotState });
       },
       onChange(topic, change, timestamp) {
         if (source !== handle || !state) return;
+        lastFeedAt = now();
+        const at = new Date(lastFeedAt).toISOString();
+        recorder?.write({ at, topic, change, timestamp });
+        // The heartbeat only says the feed is alive; it changes nothing on the page.
+        if (topic === 'Heartbeat') return;
         state = applyChange(state, topic, change);
         dirty = true;
-        updatedAt = new Date(now()).toISOString();
-        recorder?.write({ at: updatedAt, topic, change, timestamp });
+        updatedAt = at;
         if (topic === 'SessionStatus' && /^(finalised|ends)$/i.test(state.SessionStatus?.Status || '')) finishedAt ||= now();
       },
       onClose(reason) {

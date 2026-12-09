@@ -11,7 +11,8 @@ import { ChangeMark, TeamDot } from './ResultsTables'
 import { useTheme } from './theme'
 import { useTimeZone } from './timezone'
 import { formatDay, formatTime, timeZoneLabel } from './format'
-import { applyPatch, carState, compound, gapText, intervalText, lapTone, pitStops, progressLine, stintText, strategyLaps, trackTone } from './liveModel'
+import { AlertIcon } from './icons'
+import { STREAM_SILENT_MS, applyPatch, carState, compound, gapText, intervalText, lapTone, liveFreshness, pitStops, progressLine, stintText, strategyLaps, trackTone } from './liveModel'
 
 // The Live page: the timing tower of the session that is on, from the server's own copy of F1's live timing
 // (server/live). The page loads the state as it stands, then follows the server's stream of changes. Outside a
@@ -23,13 +24,17 @@ const RETRY_MS = 5000
 
 // ---------- data ----------
 
-// { live, connection } with live as GET /api/live answers it, kept current by /api/live/stream.
-// connection: 'loading', 'open', 'reconnecting' or 'failed' (the first load did not answer).
+// { live, connection, health, lastEventAt } with live as GET /api/live answers it, kept current by /api/live/stream.
+// connection: 'loading', 'open', 'reconnecting' (lost after something was shown) or 'failed' (nothing loaded yet).
+// health is the server's last report on its feed, with receivedAt; lastEventAt is when anything last arrived.
 // The stream is closed while the tab is hidden and opened again, from a fresh snapshot, when it is shown.
 function useLive() {
   const [live, setLive] = useState(null)
   const liveRef = useRef(null)
   const [connection, setConnection] = useState('loading')
+  const [health, setHealth] = useState(null)
+  const [lastEventAt, setLastEventAt] = useState(null)
+  const lastEventRef = useRef(0)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -41,14 +46,32 @@ function useLive() {
       setLive(value)
     }
 
-    const open = () => {
+    const heard = (report) => {
+      const at = Date.now()
+      lastEventRef.current = at
+      setLastEventAt(at)
+      if (report) setHealth({ ...report, receivedAt: at })
+    }
+
+    // reconnecting: opened again because the stream went silent; the page keeps saying so until news arrives.
+    const open = (reconnecting = false) => {
       if (source || stopped) return
+      // Opening (again, after the tab was hidden) counts as hearing from the site, so a stream that is
+      // just starting is not reported as silent.
+      if (!reconnecting) heard(null)
       source = new EventSource('/api/live/stream')
       source.addEventListener('snapshot', (event) => {
-        store(JSON.parse(event.data))
+        const snapshot = JSON.parse(event.data)
+        store(snapshot)
+        heard(snapshot.health)
+        setConnection('open')
+      })
+      source.addEventListener('health', (event) => {
+        heard(JSON.parse(event.data))
         setConnection('open')
       })
       source.addEventListener('patch', (event) => {
+        heard(null)
         const next = applyPatch(liveRef.current, JSON.parse(event.data))
         if (next) {
           store(next)
@@ -61,10 +84,11 @@ function useLive() {
       // EventSource reconnects by itself after a dropped stream, but gives up on an error answer (a release
       // starting up answers 503), so that case is retried here. Meanwhile the page keeps the last state.
       source.onerror = () => {
-        setConnection((current) => (current === 'loading' ? 'failed' : 'reconnecting'))
+        // Without anything shown yet it is a failed load; with a page on screen, an interruption.
+        setConnection(liveRef.current ? 'reconnecting' : 'failed')
         if (source?.readyState === EventSource.CLOSED) {
           source = null
-          retryTimer = setTimeout(open, RETRY_MS)
+          retryTimer = setTimeout(() => open(true), RETRY_MS)
         }
       }
     }
@@ -75,16 +99,26 @@ function useLive() {
     }
     const onVisibility = () => (document.hidden ? close() : open())
 
+    // A stream can stay open and yet bring nothing (a proxy holding a dead connection): the server reports in
+    // every 5 s, so after STREAM_SILENT_MS of silence the page drops the stream and opens a new one.
+    const watchdog = setInterval(() => {
+      if (!source || Date.now() - lastEventRef.current <= STREAM_SILENT_MS) return
+      setConnection('reconnecting')
+      close()
+      open(true)
+    }, 5000)
+
     open()
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       stopped = true
+      clearInterval(watchdog)
       close()
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [attempt])
 
-  return { live, connection, retry: () => { setConnection('loading'); setAttempt((value) => value + 1) } }
+  return { live, connection, health, lastEventAt, retry: () => { setConnection('loading'); setAttempt((value) => value + 1) } }
 }
 
 function useNow(intervalMs) {
@@ -116,7 +150,7 @@ const STATUS_CHIPS = {
   waiting: ['waiting', 'Not started']
 }
 
-function SessionHeader({ view, nowMs, connection }) {
+function SessionHeader({ view, nowMs }) {
   const progress = progressLine(view, nowMs)
   const [chipTone, chipLabel] = STATUS_CHIPS[view.status] || ['waiting', 'Waiting']
   const tone = trackTone(view.track)
@@ -134,7 +168,6 @@ function SessionHeader({ view, nowMs, connection }) {
           {view.track && view.status !== 'finished' && (
             <span className={`chip live-chip live-flag--${tone}`}>{view.track.label}</span>
           )}
-          {connection === 'reconnecting' && <span className="chip chip--tbc">Reconnecting…</span>}
         </div>
       </div>
       {progress && (
@@ -153,6 +186,26 @@ function SessionHeader({ view, nowMs, connection }) {
         </p>
       )}
     </section>
+  )
+}
+
+// Said only when something is wrong: updates delayed (amber) or lost (the page then shows its last state, dimmed,
+// and says from when). Polite, so a screen reader hears it without being cut off.
+function FreshnessBanner({ freshness, updatedAt, timeZone }) {
+  return (
+    <div className={`live-freshness live-freshness--${freshness.level}`} role="status" aria-live="polite">
+      {freshness.level !== 'ok' && (
+        <>
+          <AlertIcon size={18} />
+          <p>
+            <strong>{freshness.title}.</strong> {freshness.detail}
+            {freshness.level === 'lost' && updatedAt && (
+              <> Showing the data from {formatTime(updatedAt, timeZone)} {timeZoneLabel(timeZone, updatedAt)}.</>
+            )}
+          </p>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -434,10 +487,15 @@ export default function Live() {
   const { preference, resolved, setPreference } = useTheme()
   const [timeZone, changeTimeZone] = useTimeZone()
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const { live, connection, retry } = useLive()
+  const { live, connection, health, lastEventAt, retry } = useLive()
   const view = live?.status === 'live' ? live.view : null
-  // The clock ticks every second while it runs; otherwise the page only changes when the server says so.
-  const nowMs = useNow(view?.clock?.running ? 1000 : 0)
+  // A second's tick while a session is shown: the clock runs, and the page notices when updates stop coming.
+  const nowMs = useNow(view ? 1000 : 0)
+  const freshness = view
+    ? liveFreshness({ connection, lastEventAt, health, nowMs, running: view.status === 'running' })
+    : { level: 'ok' }
+  // With updates lost the clock stops where the last news left it, rather than counting down on its own.
+  const clockNowMs = freshness.level === 'lost' ? Math.min(nowMs, health?.receivedAt ?? nowMs) : nowMs
 
   useEffect(() => {
     document.body.classList.add('cal-body')
@@ -466,7 +524,7 @@ export default function Live() {
           </div>
         )}
 
-        {!live && connection === 'failed' && (
+        {!live && (connection === 'failed' || connection === 'reconnecting') && (
           <StatePanel title="Live timing could not load" action={<button type="button" className="button" onClick={retry}>Try again</button>}>
             <p>The server did not answer. Check your connection and try again.</p>
           </StatePanel>
@@ -498,8 +556,9 @@ export default function Live() {
         )}
 
         {view && (
-          <div className="live-layout">
-            <SessionHeader view={view} nowMs={nowMs} connection={connection} />
+          <div className={freshness.level === 'lost' ? 'live-layout is-stale' : 'live-layout'}>
+            <FreshnessBanner freshness={freshness} updatedAt={live.updatedAt} timeZone={timeZone} />
+            <SessionHeader view={view} nowMs={clockNowMs} />
             <TimingTower view={view} />
             <Strategy view={view} />
             <div className="live-columns">

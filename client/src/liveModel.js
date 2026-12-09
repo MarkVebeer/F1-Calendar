@@ -138,3 +138,48 @@ export function pitStops(view) {
   const place = new Map((view?.order || []).map((number, index) => [number, index]))
   return stops.sort((a, b) => b.lap - a.lap || place.get(a.car.number) - place.get(b.car.number))
 }
+
+// ---------- freshness ----------
+
+// The server sends a health event every 5 s; this long without any event means the stream is stuck.
+export const STREAM_SILENT_MS = 20 * 1000
+// While a session runs the feed changes several times a second; this long without anything is a problem.
+export const FEED_DELAYED_MS = 30 * 1000
+export const FEED_LOST_MS = 90 * 1000
+
+export function formatAge(ms) {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  if (seconds < 60) return `${seconds} s`
+  const minutes = Math.floor(seconds / 60)
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+// How fresh the page is: { level: 'ok' | 'delayed' | 'lost', title, detail }.
+//  connection    the page's stream to this site ('open', 'reconnecting', ...)
+//  lastEventAt   when the page last heard anything from this site (its own clock)
+//  health        the last health report { connected, lastFeedAt, at } and receivedAt (the page's clock):
+//                the feed's age is measured on the server's clock, then carried forward on the page's
+//  running       whether the session is running, the only time a silent feed means trouble
+export function liveFreshness({ connection, lastEventAt, health, nowMs, running }) {
+  if (connection === 'reconnecting' || connection === 'failed') {
+    return { level: 'lost', title: 'Live updates interrupted', detail: 'The connection to this site dropped. Reconnecting…' }
+  }
+  if (lastEventAt && nowMs - lastEventAt > STREAM_SILENT_MS) {
+    return { level: 'lost', title: 'Live updates interrupted', detail: `Nothing from this site for ${formatAge(nowMs - lastEventAt)}. Reconnecting…` }
+  }
+  if (health && health.connected === false) {
+    return { level: 'lost', title: 'Live timing feed lost', detail: 'The server lost Formula 1’s timing feed and is reconnecting.' }
+  }
+  const lastFeedMs = Date.parse(health?.lastFeedAt)
+  const serverMs = Date.parse(health?.at)
+  if (running && Number.isFinite(lastFeedMs) && Number.isFinite(serverMs)) {
+    const age = serverMs - lastFeedMs + Math.max(0, nowMs - (health.receivedAt ?? nowMs))
+    if (age > FEED_LOST_MS) {
+      return { level: 'lost', title: 'No live timing data', detail: `Nothing from Formula 1’s timing feed for ${formatAge(age)}.` }
+    }
+    if (age > FEED_DELAYED_MS) {
+      return { level: 'delayed', title: 'Live updates delayed', detail: `The last timing data arrived ${formatAge(age)} ago.` }
+    }
+  }
+  return { level: 'ok', title: null, detail: null }
+}

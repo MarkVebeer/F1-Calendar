@@ -101,7 +101,14 @@ function replaySource(entries, speed) {
       timer = setTimeout(play, Math.min(gap, 60 * 1000));
     };
     timer = setTimeout(play, 0);
-    return { close: () => clearTimeout(timer) };
+    // The real feed sends a heartbeat now and then; a replay stands in for it so the page sees a live connection.
+    const heartbeat = setInterval(() => onChange('Heartbeat', { Utc: new Date().toISOString() }), 5000);
+    return {
+      close: () => {
+        clearTimeout(timer);
+        clearInterval(heartbeat);
+      }
+    };
   };
 }
 

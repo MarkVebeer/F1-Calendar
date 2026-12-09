@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { applyPatch, carState, clockRemainingMs, compound, formatClock, gapText, intervalText, pitStops, progressLine, stintText, strategyLaps } from './liveModel'
+import { applyPatch, carState, clockRemainingMs, compound, formatAge, formatClock, gapText, intervalText, liveFreshness, pitStops, progressLine, stintText, strategyLaps } from './liveModel'
 
 const live = {
   status: 'live',
@@ -66,4 +66,24 @@ test('pit stops come from where one stint ends and the next begins, newest first
   expect(strategyLaps({ ...view, session: { kind: 'practice' } })).toBe(40)
   expect(stintText(view.cars[3].stints[0])).toBe('Soft laps 1–14 (used set)')
   expect(stintText({ compound: 'HARD', fresh: true, laps: 1, fromLap: 41, toLap: 41 })).toBe('Hard lap 41')
+})
+
+test('freshness: the page says when updates are delayed or lost, and only then', () => {
+  const nowMs = Date.parse('2026-12-06T13:10:00Z')
+  const healthy = { connected: true, at: '2026-12-06T13:09:58Z', lastFeedAt: '2026-12-06T13:09:57Z', receivedAt: nowMs - 2000 }
+  const base = { connection: 'open', lastEventAt: nowMs - 2000, health: healthy, nowMs, running: true }
+  expect(liveFreshness(base).level).toBe('ok')
+
+  expect(liveFreshness({ ...base, connection: 'reconnecting' })).toMatchObject({ level: 'lost', title: 'Live updates interrupted' })
+  expect(liveFreshness({ ...base, lastEventAt: nowMs - 25_000 }).detail).toContain('25 s')
+  expect(liveFreshness({ ...base, health: { ...healthy, connected: false } }).title).toBe('Live timing feed lost')
+
+  // The feed's age is the server's own measure plus the time since that report reached the page.
+  const quiet = { ...healthy, lastFeedAt: '2026-12-06T13:09:25Z' }
+  expect(liveFreshness({ ...base, health: quiet })).toMatchObject({ level: 'delayed', detail: 'The last timing data arrived 35 s ago.' })
+  expect(liveFreshness({ ...base, health: { ...healthy, lastFeedAt: '2026-12-06T13:08:00Z' } })).toMatchObject({ level: 'lost', title: 'No live timing data' })
+
+  // A quiet feed outside a running session (before the start, after the flag) is no cause for alarm.
+  expect(liveFreshness({ ...base, health: quiet, running: false }).level).toBe('ok')
+  expect(formatAge(125_000)).toBe('2 min')
 })

@@ -147,9 +147,11 @@ function setup({ current = RACE } = {}) {
       return source;
     }
   });
+  // Page changes and health reports, kept apart: health arrives on its own clock.
   const events = [];
-  service.subscribe((event, data) => events.push([event, data]));
-  return { service, sources, events, calendar, advance: (ms) => { nowMs += ms; } };
+  const health = [];
+  service.subscribe((event, data) => (event === 'health' ? health : events).push([event, data]));
+  return { service, sources, events, health, calendar, advance: (ms) => { nowMs += ms; } };
 }
 
 test('outside a session the service is idle and connects to nothing', async () => {
@@ -258,4 +260,29 @@ test('the feed client subscribes and passes on the snapshot and the changes', ()
   expect(got.at(-1)).toEqual(['close', 'closed']);
   socket.onclose({ code: 1000 });
   expect(got.filter(([kind]) => kind === 'close')).toHaveLength(1);
+});
+
+test('health reports say whether the feed is connected and when it last spoke, every 5 s and on a change', async () => {
+  const { service, sources, health, advance } = setup();
+  await service.check();
+  expect(service.snapshot().health).toMatchObject({ connected: false, lastFeedAt: null });
+
+  sources[0].handlers.onSnapshot(snapshot());
+  service.broadcast();
+  expect(health.at(-1)[1]).toEqual({ connected: true, lastFeedAt: '2026-12-06T13:20:00.000Z', at: '2026-12-06T13:20:00.000Z' });
+
+  // Only a heartbeat: the page does not change, but the feed is known to be alive.
+  advance(3000);
+  sources[0].handlers.onChange('Heartbeat', { Utc: '2026-12-06T13:20:03Z' });
+  const reports = health.length;
+  service.broadcast();
+  expect(health).toHaveLength(reports);
+  advance(2000);
+  service.broadcast();
+  expect(health.at(-1)[1]).toMatchObject({ connected: true, lastFeedAt: '2026-12-06T13:20:03.000Z', at: '2026-12-06T13:20:05.000Z' });
+
+  // A dropped connection is reported at once.
+  sources[0].handlers.onClose('connection closed (1006)');
+  service.broadcast();
+  expect(health.at(-1)[1].connected).toBe(false);
 });

@@ -32,6 +32,8 @@ const CIRCUIT_REFRESH = 30 * 24 * HOUR;
 
 class NotFound extends Error {}
 class NotYet extends Error {}
+// The visitor has started too many downloads lately (see api.js); cached answers are still given.
+class Limited extends Error {}
 class Busy extends Error {
   constructor(message, retryAfter = 30) {
     super(message);
@@ -67,6 +69,12 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
     return promise;
   }
 
+  // A download is about to start for this visitor: the gate (api.js) may refuse it. Joining a download that is
+  // already running, or reading the cache, never asks.
+  function admit(gate) {
+    if (gate && !gate()) throw new Limited('Too many downloads; try again in a few minutes.');
+  }
+
   // Asks OpenF1 for a list, or refuses when the shared queue is already long or OpenF1 asked us to pause.
   async function ask(path, needed = 1) {
     const paused = openf1.pausedUntil?.() || 0;
@@ -77,7 +85,7 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
 
   // ---------- which session is meant ----------
 
-  async function openf1Season(season, round, needSession) {
+  async function openf1Season(season, round, needSession, gate) {
     const key = `openf1/season/${season}`;
     const cached = await store.getCache(key);
     const has = (data) => {
@@ -85,6 +93,7 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
       return Boolean(meeting && meetingSessionKeys(meeting.meeting_key, data.sessions)[needSession]);
     };
     if (cached && (has(cached.data) || now() - Date.parse(cached.fetchedAt) < HOUR)) return cached.data;
+    admit(gate);
 
     const meetings = await ask(`/meetings?year=${season}`, 2);
     const sessions = await ask(`/sessions?year=${season}`);
@@ -95,7 +104,7 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
   }
 
   // { season, round, weekendKey, entry, meeting, session (OpenF1's) } or NotFound / NotYet.
-  async function findSession(season, weekend, sessionKey) {
+  async function findSession(season, weekend, sessionKey, gate) {
     if (!Number.isInteger(season) || season < FIRST_SEASON || !SESSIONS[sessionKey]) throw new NotFound('No telemetry for this session');
     const schedule = (await store.getCache(`jolpica/schedule/${season}`))?.data || [];
     const keys = weekendKeys(schedule);
@@ -108,7 +117,7 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
       throw new NotYet('Telemetry for this session arrives about half an hour after it ends.');
     }
 
-    const data = await openf1Season(season, round, sessionKey);
+    const data = await openf1Season(season, round, sessionKey, gate);
     const meeting = data ? matchMeeting(round, data.meetings) : null;
     const openf1Key = meeting ? meetingSessionKeys(meeting.meeting_key, data.sessions)[sessionKey] : null;
     const session = openf1Key ? data.sessions.find((item) => item.session_key === openf1Key) : null;
@@ -188,11 +197,20 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
   }
 
   // The session document, from the cache when it is there and settled.
-  async function sessionDocument(found) {
+  async function sessionDocument(found, gate) {
     const key = `telemetry/session/${found.session.session_key}`;
     const cached = await store.getCache(key);
     const settledAt = Date.parse(found.session.date_end) + SETTLED_AFTER;
     if (cached && (cached.data.settled || now() - Date.parse(cached.fetchedAt) < RECHECK_UNSETTLED)) return cached.data;
+    if (!inflight.has(key)) {
+      try {
+        admit(gate);
+      } catch (error) {
+        // A recheck of a fresh session can wait for the next visitor.
+        if (cached) return cached.data;
+        throw error;
+      }
+    }
 
     return once(key, async () => {
       try {
@@ -207,9 +225,10 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
     });
   }
 
-  async function session(season, weekend, sessionKey) {
-    const found = await findSession(season, weekend, sessionKey);
-    const document = await sessionDocument(found);
+  // gate: () => boolean, asked before a download starts for this visitor (see admit).
+  async function session(season, weekend, sessionKey, { gate } = {}) {
+    const found = await findSession(season, weekend, sessionKey, gate);
+    const document = await sessionDocument(found, gate);
     const shape = await circuit(found.session.circuit_key, season);
     return {
       season,
@@ -242,9 +261,9 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
     await store.pruneCache('telemetry/lap/', MAX_LAP_TRACES);
   }
 
-  async function lap(season, weekend, sessionKey, number, lapNumber) {
-    const found = await findSession(season, weekend, sessionKey);
-    const document = await sessionDocument(found);
+  async function lap(season, weekend, sessionKey, number, lapNumber, { gate } = {}) {
+    const found = await findSession(season, weekend, sessionKey, gate);
+    const document = await sessionDocument(found, gate);
     const row = document.laps.find((item) => item.number === number && item.lap === lapNumber);
     if (!row || row.start === null || row.time === null) throw new NotFound('No timed lap with this number');
 
@@ -252,6 +271,7 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
     const cached = await store.getCache(key);
     const describe = (trace) => ({ number, lap: lapNumber, time: row.time, s1: row.s1, s2: row.s2, s3: row.s3, i1: row.i1, i2: row.i2, st: row.st, ...trace });
     if (cached) return describe(cached.data);
+    if (!inflight.has(key)) admit(gate);
 
     return once(key, async () => {
       const startMs = Date.parse(found.session.date_start) + row.start * 1000;
@@ -269,4 +289,4 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
   return { session, lap, circuit, findSession };
 }
 
-module.exports = { createTelemetry, NotFound, NotYet, Busy, MAX_QUEUE };
+module.exports = { createTelemetry, NotFound, NotYet, Busy, Limited, MAX_QUEUE };

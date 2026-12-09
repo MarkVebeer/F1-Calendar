@@ -2,7 +2,7 @@ const { test } = require('bun:test');
 const assert = require('node:assert');
 const express = require('express');
 const { circuitFromMultiviewer, lapTrace, parseLapTime, raceControl, sessionLaps, settlePeriods, stintRows } = require('./process');
-const { createTelemetry, Busy, NotYet, NotFound } = require('./service');
+const { createTelemetry, Busy, NotYet, NotFound, Limited } = require('./service');
 const { telemetryRouter } = require('./api');
 
 const START = Date.parse('2025-12-07T13:00:00Z');
@@ -367,19 +367,52 @@ test('the API answers bad addresses with 404 and maps the service errors', async
   assert.strictEqual((await request(router, '/api/telemetry/2025/yas_marina/race/lap/1/7')).status, 200);
 });
 
-test('one visitor can start only so many downloads in ten minutes', async () => {
-  const telemetry = { session: async () => ({ settled: true }), lap: async () => ({}) };
+test('one visitor can start only so many downloads in ten minutes, and stored answers do not count', async () => {
+  const stored = new Set(['2025/yas_marina/race']);
+  // A stand-in service: stored sessions answer at once, the rest ask the gate as a download would.
+  const telemetry = {
+    session: async (season, weekend, session, { gate }) => {
+      if (!stored.has(`${season}/${weekend}/${session}`) && !gate()) throw new Limited('Too many downloads');
+      return { settled: true };
+    },
+    lap: async () => ({})
+  };
   const router = telemetryRouter({ telemetry, now: () => NOW });
   const app = express();
   app.use('/api', router);
   const server = app.listen(0);
   try {
-    const url = `http://127.0.0.1:${server.address().port}/api/telemetry/2025/yas_marina/race`;
+    const base = `http://127.0.0.1:${server.address().port}/api/telemetry/2025`;
     const statuses = [];
-    for (let index = 0; index < 61; index += 1) statuses.push((await fetch(url)).status);
+    for (let index = 0; index < 61; index += 1) statuses.push((await fetch(`${base}/abu_dhabi/race`)).status);
     assert.strictEqual(statuses.filter((status) => status === 200).length, 60);
-    assert.strictEqual(statuses[60], 429);
+    const refused = await fetch(`${base}/abu_dhabi/race`);
+    assert.strictEqual(refused.status, 429);
+    assert.strictEqual((await refused.json()).code, 'limit');
+    assert.strictEqual(refused.headers.get('retry-after'), '120');
+    assert.strictEqual((await fetch(`${base}/yas_marina/race`)).status, 200, 'a stored session is still served');
   } finally {
     server.close();
   }
+});
+
+test('the gate is asked only when a download has to start', async () => {
+  const store = fakeStore();
+  const openf1 = fakeOpenf1();
+  const telemetry = createTelemetry({ store, openf1, multiviewer, now: () => NOW, log: { warn() {} } });
+  let asked = 0;
+  const gate = () => {
+    asked += 1;
+    return asked <= 2;
+  };
+  await telemetry.session(2025, 'yas_marina', 'race', { gate });
+  assert.strictEqual(asked, 1, 'the session download asked once');
+  await telemetry.session(2025, 'yas_marina', 'race', { gate });
+  assert.strictEqual(asked, 1, 'the stored session did not ask');
+  await telemetry.lap(2025, 'yas_marina', 'race', 1, 2, { gate });
+  assert.strictEqual(asked, 2);
+  await telemetry.lap(2025, 'yas_marina', 'race', 1, 2, { gate });
+  assert.strictEqual(asked, 2, 'the stored lap did not ask');
+  await assert.rejects(telemetry.lap(2025, 'yas_marina', 'race', 1, 1, { gate }), Limited);
+  assert.strictEqual(openf1.calls.filter((path) => path.startsWith('/car_data')).length, 1, 'the refused lap was not downloaded');
 });

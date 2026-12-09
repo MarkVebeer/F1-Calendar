@@ -8,10 +8,10 @@
 //
 // Sessions and laps nobody has opened yet are read from OpenF1 on the spot (a few seconds); after that they come
 // from the database. A visitor can start only so many of those downloads in a while, so one person cannot use up
-// the site's share of OpenF1.
+// the site's share of OpenF1; what is already stored is always served.
 
 const express = require('express');
-const { createTelemetry, NotFound, NotYet, Busy } = require('./service');
+const { createTelemetry, NotFound, NotYet, Busy, Limited } = require('./service');
 const { seasonNumbers } = require('./season');
 const { SourceUnavailable } = require('../results/sources');
 const { SESSIONS } = require('../results/sessions');
@@ -25,7 +25,7 @@ function telemetryRouter({ telemetry = createTelemetry(), seasons = seasonNumber
   const router = express.Router();
   const recent = new Map();
 
-  // Every request that may reach OpenF1 counts; cached answers are cheap but cannot be told apart up front.
+  // Counts the downloads a visitor starts (the service asks only when it has to go to OpenF1).
   function allowed(ip) {
     const since = now() - DOWNLOAD_WINDOW_MS;
     const times = (recent.get(ip) || []).filter((time) => time > since);
@@ -50,6 +50,10 @@ function telemetryRouter({ telemetry = createTelemetry(), seasons = seasonNumber
   function fail(res, error) {
     if (error instanceof NotFound) return res.status(404).json({ error: error.message, code: 'not-found' });
     if (error instanceof NotYet) return res.status(404).json({ error: error.message, code: 'not-yet' });
+    if (error instanceof Limited) {
+      res.set('Retry-After', '120');
+      return res.status(429).json({ error: error.message, code: 'limit' });
+    }
     if (error instanceof Busy) {
       res.set('Retry-After', String(Math.max(5, error.retryAfter || 30)));
       return res.status(503).json({ error: error.message, code: 'busy' });
@@ -81,9 +85,8 @@ function telemetryRouter({ telemetry = createTelemetry(), seasons = seasonNumber
     if (season === null || !WEEKEND_PATTERN.test(weekend) || !Object.hasOwn(SESSIONS, session)) {
       return res.status(404).json({ error: 'No such session', code: 'not-found' });
     }
-    if (!allowed(req.ip)) return res.status(429).json({ error: 'Too many downloads; try again in a few minutes.', code: 'limit' });
     try {
-      const payload = await telemetry.session(season, weekend, session);
+      const payload = await telemetry.session(season, weekend, session, { gate: () => allowed(req.ip) });
       res.set('Cache-Control', payload.settled ? 'public, max-age=3600' : 'public, max-age=60');
       return res.json(payload);
     } catch (error) {
@@ -99,9 +102,8 @@ function telemetryRouter({ telemetry = createTelemetry(), seasons = seasonNumber
     if (season === null || !WEEKEND_PATTERN.test(weekend) || !Object.hasOwn(SESSIONS, session) || !driver || !lap) {
       return res.status(404).json({ error: 'No such lap', code: 'not-found' });
     }
-    if (!allowed(req.ip)) return res.status(429).json({ error: 'Too many downloads; try again in a few minutes.', code: 'limit' });
     try {
-      const payload = await telemetry.lap(season, weekend, session, driver, lap);
+      const payload = await telemetry.lap(season, weekend, session, driver, lap, { gate: () => allowed(req.ip) });
       res.set('Cache-Control', 'public, max-age=86400');
       return res.json(payload);
     } catch (error) {

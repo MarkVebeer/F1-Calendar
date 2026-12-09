@@ -670,6 +670,7 @@
 }
 
 .tm-table-wrap--wide {
+  position: relative;
   overflow-x: auto;
 }
 
@@ -1179,7 +1180,9 @@
 
 /* ---------- season ---------- */
 
+/* Positioned, so the screen-reader texts in its cells scroll with it instead of widening the page. */
 .tm-heat-wrap {
+  position: relative;
   overflow-x: auto;
   margin: 0 -16px;
   padding: 0 16px;
@@ -1207,7 +1210,7 @@
   position: sticky;
   left: 0;
   z-index: 1;
-  min-width: 112px;
+  min-width: 104px;
   padding: 0 8px 0 0;
   background: var(--surface);
   font-size: 0.8125rem;
@@ -1226,9 +1229,9 @@
 }
 
 .tm-heat td {
-  min-width: 38px;
+  min-width: 32px;
   height: 28px;
-  padding: 0 4px;
+  padding: 0 2px;
   border-radius: 4px;
   background: color-mix(in oklab, var(--series-1) var(--heat, 0%), var(--surface));
   color: var(--text);
@@ -1238,13 +1241,33 @@
 
 .tm-heat td.tm-heat-empty {
   background: transparent;
+  color: var(--text-3);
+  font-weight: 500;
 }
 
+/* The season's median right after the name, so phones see it without scrolling. */
 .tm-heat .tm-heat-avg {
-  padding-left: 8px;
+  min-width: 40px;
+  padding: 0 10px 0 2px;
   background: transparent;
   font-weight: 750;
   text-align: right;
+}
+
+.tm-heat th.tm-heat-avg {
+  color: var(--text-2);
+}
+
+.tm-versus {
+  max-width: 720px;
+}
+
+.tm-chance-line {
+  display: block;
+  margin: 2px 0 0 20px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
 }
 
 .tm-duels {

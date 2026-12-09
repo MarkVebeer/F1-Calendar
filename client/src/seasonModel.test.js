@@ -150,6 +150,13 @@ describe('season figures', () => {
     expect(redBull.qualifyingGap).toBeCloseTo(((-0.7 / 91.0) * 100 + (-0.6 / 88.9) * 100) / 2, 6)
   })
 
+  test('a round without qualifying times stays as an empty column', () => {
+    const withGap = { ...SEASON, results: SEASON.results.map((item) => (item.round === 2 && item.session === 'q' ? { ...item, rows: item.rows.map((row) => ({ ...row, best: null, q1: null, q2: null, q3: null })) } : item)) }
+    const pace = teamPace(seasonFigures(withGap))
+    expect(pace.rounds.map((round) => round.round)).toEqual([1, 2])
+    expect(pace.teams.find((team) => team.id === 'mclaren').gaps.has(2)).toBe(false)
+  })
+
   test('an empty season does not break', () => {
     const empty = seasonFigures({ season: 2026, rounds: [], drivers: [], teams: [], results: [], standings: [] })
     expect(empty.drivers).toEqual([])

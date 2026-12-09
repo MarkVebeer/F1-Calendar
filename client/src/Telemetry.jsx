@@ -1365,6 +1365,7 @@ function SeasonView({ season, answer }) {
               height={280}
               xDomain={[1, Math.max(2, lastRound)]}
               yDomain={[0, top * 1.05]}
+              xTicks={niceTicks(1, Math.max(2, lastRound), 6).filter(Number.isInteger)}
               xFormat={(value) => `${value}`}
               series={series}
               cursor={cursor}
@@ -1423,23 +1424,24 @@ function SeasonView({ season, answer }) {
 
       <section className="tm-section" aria-labelledby="tm-pace-title">
         <h2 id="tm-pace-title" className="tm-section-title">Qualifying pace by round</h2>
-        <p className="tm-section-note">Each team{'’'}s best qualifying lap against the fastest of the weekend, in percent. The darker the cell, the closer to the fastest.</p>
+        <p className="tm-section-note">Each team{'’'}s best qualifying lap against the fastest of the weekend, in percent. The stronger the blue, the closer to the fastest.</p>
         <div className="tm-heat-wrap">
           <table className="tm-heat">
             <thead>
               <tr>
                 <th scope="col" className="tm-heat-team">Team</th>
+                <th scope="col" className="tm-heat-avg"><abbr title="The median over the season">Avg</abbr></th>
                 {pace.rounds.map((round) => <th key={round.round} scope="col" title={round.name}><abbr title={round.name}>{round.short}</abbr></th>)}
-                <th scope="col" className="tm-heat-avg">Avg</th>
               </tr>
             </thead>
             <tbody>
               {pace.teams.map((team) => (
                 <tr key={team.id}>
                   <th scope="row" className="tm-heat-team"><span className="name-cell"><TeamDot team={team} /><span className="name-main">{team.name}</span></span></th>
+                  <td className="tm-heat-avg">{Number.isFinite(team.average) ? team.average.toFixed(2) : '–'}</td>
                   {pace.rounds.map((round) => {
                     const value = team.gaps.get(round.round)
-                    if (!Number.isFinite(value)) return <td key={round.round} className="tm-heat-empty"><span className="sr-only">No time</span></td>
+                    if (!Number.isFinite(value)) return <td key={round.round} className="tm-heat-empty"><span aria-hidden="true">–</span><span className="sr-only">No time</span></td>
                     const strength = Math.max(0, 1 - value / pace.scaleMax)
                     return (
                       <td key={round.round} style={{ '--heat': `${Math.round(8 + strength * 57)}%` }} title={`${team.name}, ${round.name}: ${value === 0 ? 'fastest' : `+${value.toFixed(2)}%`}`}>
@@ -1447,7 +1449,6 @@ function SeasonView({ season, answer }) {
                       </td>
                     )
                   })}
-                  <td className="tm-heat-avg">{Number.isFinite(team.average) ? team.average.toFixed(2) : '–'}</td>
                 </tr>
               ))}
             </tbody>

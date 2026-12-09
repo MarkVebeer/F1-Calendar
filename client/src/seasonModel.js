@@ -86,10 +86,11 @@ export function teamPace(figures) {
       if (!row.team || !Number.isFinite(row.best)) continue
       bestByTeam.set(row.team, Math.min(bestByTeam.get(row.team) ?? Infinity, row.best))
     }
-    if (bestByTeam.size === 0) continue
-    const fastest = Math.min(...bestByTeam.values())
+    // A round whose times are missing from the source stays as an empty column, so the rounds read in order.
     const round = figures.roundByNumber.get(item.round)
     rounds.push({ round: item.round, name: round?.name || `Round ${item.round}`, short: String(item.round) })
+    if (bestByTeam.size === 0) continue
+    const fastest = Math.min(...bestByTeam.values())
     for (const [team, best] of bestByTeam) {
       if (!gaps.has(team)) gaps.set(team, new Map())
       gaps.get(team).set(item.round, Math.round(((best - fastest) / fastest) * 100000) / 1000)

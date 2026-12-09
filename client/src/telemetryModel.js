@@ -295,16 +295,43 @@ export function raceHistory(index) {
   return history
 }
 
-// The laps (by the leader's count) that ran under each neutralisation: Map lap -> 'sc' | 'vsc' | 'red'.
-export function neutralLaps(index) {
+// The first car to finish each lap: Map lap -> that row. A lapped car's lap 31 can run while the leader is on
+// lap 32, so "lap 31" is the leader's.
+function leaderLaps(index) {
   const result = new Map()
-  const rank = { vsc: 1, sc: 2, red: 3 }
   for (const list of index.laps.values()) {
     for (const row of list) {
-      if (!row.neutral) continue
+      if (!Number.isFinite(row.end)) continue
       const current = result.get(row.lap)
-      if (!current || rank[row.neutral] > rank[current]) result.set(row.lap, row.neutral)
+      if (!current || row.end < current.end) result.set(row.lap, row)
     }
+  }
+  return result
+}
+
+// The laps the leader drove under a neutralisation, even in part: Map lap -> 'sc' | 'vsc' | 'red'. Their times
+// are not racing pace.
+export function neutralLaps(index) {
+  const result = new Map()
+  for (const [lap, row] of leaderLaps(index)) if (row.neutral) result.set(lap, row.neutral)
+  return result
+}
+
+// The neutralisation in force as the leader finished each lap: Map lap -> 'sc' | 'vsc' | 'red'. That is what a
+// stop at the end of the lap would have cost: a lap that started under the VSC but ended green does not count.
+// Without the session's periods, the laps' own flags.
+export function stopNeutral(index) {
+  const periods = index.payload?.periods
+  if (!periods?.length) return neutralLaps(index)
+  const rank = { vsc: 1, sc: 2, red: 3 }
+  const result = new Map()
+  for (const [lap, row] of leaderLaps(index)) {
+    let kind = null
+    for (const period of periods) {
+      const until = Number.isFinite(period.to) ? period.to : Infinity
+      if (period.from <= row.end && row.end < until && (!kind || rank[period.kind] > rank[kind])) kind = period.kind
+    }
+    if (kind) result.set(lap, kind)
   }
   return result
 }

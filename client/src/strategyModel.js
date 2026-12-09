@@ -6,7 +6,7 @@
 // slower in and out laps. MultiViewer publishes it per circuit, normally and under the Safety Car or VSC (the
 // field is slow then, so a stop costs less).
 
-import { crossings, isClean, linearFit, median, neutralLaps, orderAt, tyreOn } from './telemetryModel'
+import { crossings, isClean, linearFit, median, neutralLaps, orderAt, stopNeutral, tyreOn } from './telemetryModel'
 
 // The usual cost when the circuit has none on record, and roughly how much a Safety Car or VSC saves of it.
 export const TYPICAL_PIT_LOSS = { normal: 22, sc: 13, vsc: 15 }
@@ -62,8 +62,10 @@ export function rejoin(order, number, loss) {
 // car ahead (within 2.5 s, both on tyres at least 8 laps old, the car ahead's at least as old).
 export function strategyBoard(index, lap, losses, ends = crossings(index)) {
   const order = orderAt(index, lap, ends)
-  const neutral = neutralLaps(index).get(lap) || null
+  const neutral = stopNeutral(index).get(lap) || null
   const loss = lossFor(losses, neutral)
+  // Under a red flag everyone waits in the pit lane and changes tyres for nothing: no undercut, no traffic.
+  const stopped = neutral === 'red'
   return {
     lap,
     neutral,
@@ -72,13 +74,14 @@ export function strategyBoard(index, lap, losses, ends = crossings(index)) {
       const tyre = tyreOn(index, row.number, lap)
       const stops = (index.stints.get(row.number) || []).filter((stint) => stint.from > 1 && stint.from <= lap).length
       if (!row.running) return { ...row, tyre, stops, rejoin: null, chances: [] }
-      const projected = rejoin(order, row.number, loss)
+      const found = rejoin(order, row.number, loss)
+      const projected = found && stopped ? { ...found, traffic: false } : found
       const chances = []
       if (projected && projected.lost === 0) chances.push('free')
       if (neutral === 'sc' || neutral === 'vsc') chances.push('cheap')
       const ahead = order[row.pos - 2]
       const aheadTyre = ahead ? tyreOn(index, ahead.number, lap) : null
-      if (ahead?.running && row.interval !== null && row.interval <= UNDERCUT_RANGE && row.lapsDown === ahead.lapsDown && tyre && aheadTyre && tyre.age >= UNDERCUT_TYRE_AGE && aheadTyre.age >= tyre.age) {
+      if (!stopped && ahead?.running && row.interval !== null && row.interval <= UNDERCUT_RANGE && row.lapsDown === ahead.lapsDown && tyre && aheadTyre && tyre.age >= UNDERCUT_TYRE_AGE && aheadTyre.age >= tyre.age) {
         chances.push('undercut')
       }
       return { ...row, tyre, stops, rejoin: projected, chances, undercutOn: chances.includes('undercut') ? ahead.number : null }
@@ -89,7 +92,7 @@ export function strategyBoard(index, lap, losses, ends = crossings(index)) {
 // For one car, the place it would rejoin in had it stopped at the end of each lap: [{ lap, position, neutral }].
 export function pitWindow(index, number, losses) {
   const ends = crossings(index)
-  const neutral = neutralLaps(index)
+  const neutral = stopNeutral(index)
   const result = []
   for (let lap = 1; lap < index.lapCount; lap += 1) {
     if (!ends.get(number)?.has(lap)) continue

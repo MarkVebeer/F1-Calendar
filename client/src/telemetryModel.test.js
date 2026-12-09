@@ -15,6 +15,7 @@ import {
   parseTelemetryRoute,
   sessionTable,
   stintPace,
+  stopNeutral,
   telemetryHash,
   timeAt,
   tyreOn,
@@ -189,6 +190,19 @@ describe('race order', () => {
   test('neutralised laps by the leader’s count', () => {
     expect([...neutralLaps(indexSession(raceFixture()))]).toEqual([[8, 'sc']])
   })
+
+  test('what was in force as the leader finished each lap', () => {
+    const fixture = raceFixture()
+    // A VSC from 150 s to 200 s and a red flag from 260 s to 400 s; car 1 leads, finishing lap n at 90n s.
+    fixture.periods = [{ kind: 'vsc', from: 150, to: 200 }, { kind: 'red', from: 260, to: 400 }, { kind: 'sc', from: 640, to: 730 }]
+    // A lapped car's lap 2 under the red flag does not make lap 2 a red-flag lap.
+    fixture.laps.find((row) => row.number === 3 && row.lap === 2).neutral = 'red'
+    const index = indexSession(fixture)
+    expect([...stopNeutral(index)]).toEqual([[2, 'vsc'], [3, 'red'], [4, 'red'], [8, 'sc']])
+    expect(neutralLaps(index).get(2)).toBeUndefined()
+    // Without periods, the laps' own flags.
+    expect([...stopNeutral(indexSession(raceFixture()))]).toEqual([[8, 'sc']])
+  })
 })
 
 // ---------- strategy ----------
@@ -218,6 +232,21 @@ describe('strategy', () => {
     expect(underSc.loss).toBe(13)
     expect(underSc.rows[0].chances).toContain('cheap')
     expect(underSc.rows.find((row) => row.number === 1).stops).toBe(1)
+  })
+
+  test('under a red flag every stop is free, with no undercut and no traffic', () => {
+    const fixture = raceFixture()
+    fixture.periods = [{ kind: 'red', from: 260, to: 400 }]
+    // Car 2 right behind car 1 and both on old tyres: an undercut, were the race running.
+    fixture.laps = fixture.laps.map((row) => (row.number === 2 ? { ...row, start: row.start - 2, end: row.end - 2.5 } : row))
+    fixture.stints = fixture.stints.map((stint) => ({ ...stint, age: 10 }))
+    const board = strategyBoard(indexSession(fixture), 3, LOSSES)
+    expect(board.neutral).toBe('red')
+    expect(board.loss).toBe(0)
+    for (const row of board.rows.filter((item) => item.running)) {
+      expect(row.chances).toEqual(['free'])
+      expect(row.rejoin.traffic).toBe(false)
+    }
   })
 
   test('an undercut needs the car ahead close and on tyres at least as old', () => {

@@ -34,6 +34,7 @@ import {
   isTimed,
   lapOf,
   neutralLaps,
+  stopNeutral,
   parseTelemetryRoute,
   raceHistory,
   sameTelemetryRoute,
@@ -267,7 +268,7 @@ function LapPicker({ index, table, chosen, onPick, onClose }) {
                   {laps.map((item) => {
                     const key = `${item.number}.${item.lap}`
                     const tyre = tyreOn(index, item.number, item.lap)
-                    const flags = [item.deleted && 'deleted', item.out && 'out lap', item.in && 'in lap', item.neutral && item.neutral.toUpperCase()].filter(Boolean)
+                    const flags = [item.deleted && 'deleted', item.out && 'out lap', item.in && 'in lap', item.neutral && (item.neutral === 'red' ? 'red flag' : item.neutral.toUpperCase())].filter(Boolean)
                     return (
                       <li key={key}>
                         <button type="button" className={`tm-lap-cell ${item === row.best ? 'tm-lap-cell--best' : ''}`} disabled={full || chosenKeys.has(key)} onClick={() => onPick({ number: item.number, lap: item.lap })}>
@@ -875,7 +876,7 @@ function RaceCharts({ index, payload, selected, history }) {
         keyStep={1}
         label={`${charts.title} by lap`}
         tooltip={(lap) => ({
-          title: `Lap ${lap}${neutral.get(lap) ? ` · ${neutral.get(lap).toUpperCase()}` : ''}`,
+          title: `Lap ${lap}${neutral.get(lap) ? ` · ${NEUTRAL_TEXT[neutral.get(lap)]}` : ''}`,
           rows: shown.map((item) => ({ key: item.id, label: item.label, value: charts.tip(yAt(item.points, lap)), colour: item.colour }))
         })}
       />
@@ -1035,6 +1036,7 @@ function SessionView({ index, payload, route, onRoute, timeZone }) {
 // ---------- Strategy ----------
 
 const CHANCE_TEXT = { free: 'Free stop', cheap: 'Cheap stop', undercut: 'Undercut' }
+const NEUTRAL_TEXT = { sc: 'Safety Car', vsc: 'VSC', red: 'Red flag' }
 
 function StrategyView({ index, payload, route, onRoute }) {
   const losses = useMemo(() => pitLosses(payload.circuit), [payload])
@@ -1053,7 +1055,8 @@ function StrategyView({ index, payload, route, onRoute }) {
   const setStops = (next) => setPlan({ key: planKey, stops: next })
   const result = useMemo(() => (car !== null ? simulate(index, { number: car, fromLap: lap, stops }, losses, model) : null), [index, car, lap, stops, losses, model])
   const compounds = model.compounds.length ? model.compounds : ['medium', 'hard']
-  const neutral = useMemo(() => neutralLaps(index), [index])
+  // The laps at whose end a stop cost less: a Safety Car, VSC or red flag in force as the leader crossed the line.
+  const neutral = useMemo(() => stopNeutral(index), [index])
   const bands = [...neutral].map(([value, kind]) => ({ from: value - 0.5, to: value + 0.5, label: '', kind }))
   const driver = car !== null ? index.drivers.get(car) : null
   const [cursor, setCursor] = useState(null)
@@ -1071,7 +1074,7 @@ function StrategyView({ index, payload, route, onRoute }) {
         <label className="tm-slider">
           <span className="tm-slider-label">
             End of lap <strong>{lap}</strong> of {lapCount}
-            {board.neutral && <span className="tag">{board.neutral === 'sc' ? 'Safety Car' : board.neutral === 'vsc' ? 'VSC' : 'Red flag'}</span>}
+            {board.neutral && <span className="tag">{NEUTRAL_TEXT[board.neutral]}</span>}
           </span>
           <input type="range" min={1} max={lapCount - 1} value={lap} onChange={(event) => setLap(Number(event.target.value))} />
         </label>
@@ -1081,7 +1084,12 @@ function StrategyView({ index, payload, route, onRoute }) {
         </div>
       </div>
       <p className="tm-section-note">
-        {lossText} {board.neutral ? `Lap ${lap} ran under ${board.neutral === 'sc' ? 'the Safety Car' : board.neutral === 'vsc' ? 'the VSC' : 'a red flag'}, so a stop there cost ${board.loss.toFixed(1)} s.` : ''}
+        {lossText}{' '}
+        {board.neutral === 'red'
+          ? `The race was stopped at the end of lap ${lap}: everyone could change tyres in the pit lane for nothing.`
+          : board.neutral
+            ? `The ${board.neutral === 'sc' ? 'Safety Car' : 'VSC'} was out at the end of lap ${lap}, so a stop then cost ${board.loss.toFixed(1)} s.`
+            : ''}
       </p>
 
       <section className="tm-section" aria-labelledby="tm-board-title">
@@ -1112,7 +1120,7 @@ function StrategyView({ index, payload, route, onRoute }) {
                     </td>
                     <td className="t-figure">
                       {!row.running ? '–' : row.pos === 1 ? <span className="tm-quiet">Leader</span> : row.lapsDown > 0 ? `+${row.lapsDown} lap${row.lapsDown > 1 ? 's' : ''}` : formatGap(row.gap, 1)}
-                      {row.running && row.interval !== null && row.lapsDown === 0 && <span className="tm-sub">{formatGap(row.interval, 1)}</span>}
+                      {row.running && row.pos > 2 && row.interval !== null && row.lapsDown === 0 && <span className="tm-sub">{formatGap(row.interval, 1)}</span>}
                     </td>
                     <td className="t-text col-wide"><Tyre compound={row.tyre?.compound} age={row.tyre?.age} /></td>
                     <td className="t-figure">
@@ -1170,7 +1178,7 @@ function StrategyView({ index, payload, route, onRoute }) {
               const item = window.find((entry) => entry.lap === value)
               if (!item) return { title: `Lap ${value}`, rows: [] }
               return {
-                title: `Lap ${value}${item.neutral ? ` · ${item.neutral.toUpperCase()}` : ''}`,
+                title: `Lap ${value}${item.neutral ? ` · ${NEUTRAL_TEXT[item.neutral]}` : ''}`,
                 rows: [
                   { key: 'stop', label: 'after a stop', value: `P${item.position}`, colour: SERIES[0] },
                   { key: 'now', label: 'running', value: `P${item.now}`, colour: MUTED }
@@ -1178,12 +1186,12 @@ function StrategyView({ index, payload, route, onRoute }) {
               }
             }}
           />
-          <p className="tm-axis-note">Hairlines: the laps {driverLabel(driver)} really stopped. Shaded: Safety Car, VSC or red flag, when a stop costs less.</p>
+          <p className="tm-axis-note">Hairlines: the laps {driverLabel(driver)} really stopped. Shaded: a Safety Car, VSC or red flag at the end of the lap, when a stop costs less.</p>
 
           <div className="tm-sim">
             <h3 className="tm-sim-title">Plan the rest of the race</h3>
             <p className="tm-section-note">
-              From the end of lap {lap}, {driverLabel(driver)} stops on the laps below and nowhere else. Everyone else keeps their real race. Pace on each compound comes from this race{'’'}s own laps; laps under a Safety Car take the field{'’'}s real time.
+              From the end of lap {lap}, {driverLabel(driver)} stops on the laps below and nowhere else; everyone else keeps their real race. Each lap is {driverLabel(driver)}{'’'}s real lap there, moved by what this race says the tyres were worth. Behind a Safety Car or after a red flag it keeps its place in the queue. Nobody is held up in traffic.
             </p>
             <ol className="tm-stops">
               {stops.map((stop, position) => (

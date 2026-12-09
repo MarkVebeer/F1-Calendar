@@ -21,6 +21,9 @@ const USER_AGENT = 'F1-Calendar/1.0 (+https://github.com/MarkVebeer/F1-Calendar)
 // OpenF1 opens a session to everyone about 30 minutes after it ends; its laps settle within a few hours.
 const OPEN_AFTER = 35 * MINUTE;
 const SETTLED_AFTER = 6 * HOUR;
+// Raise when process.js changes what a session document holds: stored documents of other versions are read
+// again from OpenF1 (and still served while that cannot happen).
+const SESSION_VERSION = 2;
 const RECHECK_UNSETTLED = 10 * MINUTE;
 // More waiting requests than this and new downloads are refused until the queue drains.
 const MAX_QUEUE = 24;
@@ -201,12 +204,13 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
     const key = `telemetry/session/${found.session.session_key}`;
     const cached = await store.getCache(key);
     const settledAt = Date.parse(found.session.date_end) + SETTLED_AFTER;
-    if (cached && (cached.data.settled || now() - Date.parse(cached.fetchedAt) < RECHECK_UNSETTLED)) return cached.data;
+    const current = cached && cached.data.version === SESSION_VERSION;
+    if (current && (cached.data.settled || now() - Date.parse(cached.fetchedAt) < RECHECK_UNSETTLED)) return cached.data;
     if (!inflight.has(key)) {
       try {
         admit(gate);
       } catch (error) {
-        // A recheck of a fresh session can wait for the next visitor.
+        // A recheck can wait for the next visitor.
         if (cached) return cached.data;
         throw error;
       }
@@ -214,7 +218,7 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
 
     return once(key, async () => {
       try {
-        const document = { ...(await downloadSession(found)), settled: now() > settledAt };
+        const document = { ...(await downloadSession(found)), settled: now() > settledAt, version: SESSION_VERSION };
         await store.saveCache(key, document, new Date(now()).toISOString());
         return document;
       } catch (error) {

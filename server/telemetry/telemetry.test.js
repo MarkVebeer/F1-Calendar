@@ -295,6 +295,20 @@ test('a session is read from OpenF1 once and then served from the cache', async 
   assert.deepStrictEqual(second.laps, first.laps);
 });
 
+test('a session stored by an older version of the page is read again', async () => {
+  const store = fakeStore();
+  const openf1 = fakeOpenf1();
+  const telemetry = createTelemetry({ store, openf1, multiviewer, now: () => NOW, log: { warn() {} } });
+  await store.saveCache('telemetry/session/9839', { settled: true, laps: [], stints: [{ compound: 'inter' }] }, new Date(NOW).toISOString());
+
+  const fresh = await telemetry.session(2025, 'yas_marina', 'race');
+  assert.strictEqual(openf1.calls.length, 5);
+  assert.strictEqual(fresh.laps.length, 2);
+  assert.strictEqual(fresh.version, 2);
+  await telemetry.session(2025, 'yas_marina', 'race');
+  assert.strictEqual(openf1.calls.length, 5, 'and then it is current');
+});
+
 test('two visitors asking for the same lap at once share one download', async () => {
   const store = fakeStore();
   const openf1 = fakeOpenf1();

@@ -284,11 +284,54 @@ describe('strategy', () => {
     // Car 2 never ran hards: the field's hard line (car 1: three clean laps, so the usual 0.04 s a lap of wear).
     expect(model.lapTime(2, 'hard', 1)).toBeCloseTo(89.88, 6)
     const stopped = simulate(index, { number: 2, fromLap: 3, stops: [{ lap: 5, compound: 'hard' }] }, LOSSES, model)
-    // Laps 4 and 5 as raced, the stop, then the model, except lap 8 under the Safety Car: the field's median.
-    const modelled = [1, 2, 4, 5].reduce((sum, age) => sum + model.lapTime(2, 'hard', age), 0)
-    expect(stopped.finish.end).toBeCloseTo(91 * 5 + 22 + modelled + 90.5, 6)
+    // Laps 4 and 5 as raced, the stop, laps 6 and 7 from the model; behind the Safety Car on lap 8 it closes up
+    // to a second behind car 1 (740 s), then the model again.
+    const lap7 = 91 * 5 + 22 + model.lapTime(2, 'hard', 1) + model.lapTime(2, 'hard', 2)
+    expect(stopped.laps.find((lap) => lap.lap === 7).end).toBeCloseTo(lap7, 6)
+    expect(stopped.laps.find((lap) => lap.lap === 8).end).toBeCloseTo(741, 6)
+    expect(stopped.finish.end).toBeCloseTo(741 + model.lapTime(2, 'hard', 4) + model.lapTime(2, 'hard', 5), 6)
     expect(stopped.finish.position).toBe(2)
     expect(stopped.laps.find((lap) => lap.lap === 5).stopped).toBe(true)
+  })
+
+  test('a planned lap is the real lap there, moved by the tyre difference', () => {
+    const fixture = raceFixture()
+    // Car 2's real lap 9 was slow (95 s: traffic, rain, anything); the plan's lap 9 carries that too.
+    fixture.laps = fixture.laps.map((row) => (row.number === 2 && row.lap === 9 ? { ...row, time: 95, end: row.start + 95 } : row))
+    const index = indexSession(fixture)
+    const model = paceModel(index)
+    const planned = simulate(index, { number: 2, fromLap: 3, stops: [{ lap: 5, compound: 'hard' }] }, LOSSES, model)
+    const lap8 = planned.laps.find((lap) => lap.lap === 8).end
+    const lap9 = planned.laps.find((lap) => lap.lap === 9).end
+    expect(lap9 - lap8).toBeCloseTo(95 + model.lapTime(2, 'hard', 4) - model.lapTime(2, 'soft', 9), 6)
+  })
+
+  test('the real plan replays the race as it was, stops and all', () => {
+    const index = indexSession(raceFixture())
+    const replay = simulate(index, { number: 1, fromLap: 2, stops: actualPlan(index, 1, 2) }, LOSSES)
+    expect(actualPlan(index, 1, 2)).toEqual([{ lap: 5, compound: 'hard' }])
+    expect(replay.laps.map((lap) => lap.end)).toEqual([270, 360, 450, 560, 650, 740, 830, 920])
+    expect(replay.finish.position).toBe(replay.actualFinish.position)
+  })
+
+  test('a car that skips a stop under the Safety Car keeps its place in the queue', () => {
+    const fixture = raceFixture()
+    // Car 2 really stopped at the end of lap 7 for mediums; it stays out in this plan.
+    fixture.stints = fixture.stints.filter((stint) => stint.number !== 2).concat([
+      { number: 2, stint: 1, compound: 'soft', from: 1, to: 7, age: 0 },
+      { number: 2, stint: 2, compound: 'medium', from: 8, to: 10, age: 0 }
+    ])
+    fixture.laps = fixture.laps.map((row) => (row.number === 2 && row.lap === 7 ? { ...row, in: true } : row.number === 2 && row.lap === 8 ? { ...row, out: true } : row))
+    const index = indexSession(fixture)
+    const stayOut = simulate(index, { number: 2, fromLap: 6, stops: [] }, LOSSES)
+    // Lap 7 is the real in lap, which the plan does not make: a modelled lap instead, so car 2 still leads car 1
+    // (650 s). Behind the Safety Car on lap 8 it stays in front, a second ahead of car 1 (740 s).
+    const lap7 = stayOut.laps.find((lap) => lap.lap === 7)
+    const lap8 = stayOut.laps.find((lap) => lap.lap === 8)
+    expect(lap7.end).toBeLessThan(650)
+    expect(lap7.position).toBe(1)
+    expect(lap8.end).toBeCloseTo(739, 6)
+    expect(lap8.position).toBe(1)
   })
 
   test('the simulator keeps a stop made at the end of the starting lap', () => {

@@ -162,22 +162,34 @@ export function paceModel(index) {
 
 // Replays a past race from the end of `fromLap` with a different plan for one car: it stops at the end of each
 // lap in `stops` ([{ lap, compound }]) and at no other lap. Everyone else keeps their real lap times. The car
-// keeps its real lap times while it is still on the tyres it really had; after that its laps come from the pace
-// model. Laps under a Safety Car, VSC or red flag take the field's real median time.
+// keeps its own real lap times until the plan first differs from what it really did (so the real plan replays
+// the race as it was); after that each lap is its real lap there, moved by what the pace model says the tyre
+// difference is worth (see paceOn). Under a Safety Car, VSC or red flag nobody races: the car keeps its place
+// in the queue (see queuedEnd). Nobody is held up in traffic.
 //
 // Returns { laps: [{ lap, position, actual, gapAhead, gapBehind, end }], finish, actualFinish } or null.
 export function simulate(index, { number, fromLap, stops = [] }, losses, model = paceModel(index)) {
   const ends = crossings(index)
   const own = ends.get(number)
   if (!own?.has(fromLap)) return null
+  // Stops cost what the neutralisation in force at the end of their lap allows; laps run under one, even in
+  // part, are queued.
   const neutral = neutralLaps(index)
+  const atStop = stopNeutral(index)
   const plan = [...stops].filter((stop) => stop.lap >= fromLap && stop.lap < index.lapCount).sort((a, b) => a.lap - b.lap)
-  // A stop at the end of fromLap itself has already happened; the ones after it are the plan's to replace.
-  const realStops = (index.stints.get(number) || []).filter((stint) => stint.from > fromLap + 1).map((stint) => stint.from - 1)
-  const firstReal = realStops.length ? Math.min(...realStops) : Infinity
-  const firstPlanned = plan.length ? plan[0].lap : Infinity
   const startTyre = tyreOn(index, number, fromLap + 1) || tyreOn(index, number, fromLap)
   if (!startTyre) return null
+
+  // A stop at the end of fromLap itself has already happened if it was real; a planned one there is a change.
+  // After that, real and planned stops are compared in turn: the first that differ (lap or tyre) end the real laps.
+  const real = actualPlan(index, number, fromLap)
+  const later = plan.filter((stop) => stop.lap > fromLap)
+  let realUntil = plan.some((stop) => stop.lap === fromLap) ? fromLap : Infinity
+  for (let position = 0; realUntil === Infinity && position < Math.max(real.length, later.length); position += 1) {
+    const a = real[position]
+    const b = later[position]
+    if (!(a && b && a.lap === b.lap && a.compound === b.compound)) realUntil = Math.min(a?.lap ?? Infinity, b?.lap ?? Infinity)
+  }
 
   let compound = startTyre.compound
   // The tyre's age as the next lap starts (tyreOn gives it at the end of the lap).
@@ -185,27 +197,68 @@ export function simulate(index, { number, fromLap, stops = [] }, losses, model =
   let end = own.get(fromLap)
   const stopNow = plan.find((stop) => stop.lap === fromLap)
   if (stopNow) {
-    end += lossFor(losses, neutral.get(fromLap) || null)
+    end += lossFor(losses, atStop.get(fromLap) || null)
     compound = stopNow.compound
     age = 0
   }
-  const realUntil = Math.min(firstReal, firstPlanned)
   const lapsOf = index.laps.get(number) || []
+  // The real lap time while the plan is still the real one: in and out laps carry the real stops, so those cost
+  // nothing more; at the first difference an in lap that the plan does not make is not used.
+  const realTimeOf = (row) => (row && Number.isFinite(row.time) && (row.lap < realUntil || (row.lap === realUntil && !row.in)) ? row.time : null)
+  const pitLaps = new Set()
+  for (const [other, list] of index.laps) for (const row of list) if (row.in || row.out) pitLaps.add(`${other}:${row.lap}`)
+  const fieldMedian = (lap) => median([...index.laps.values()].map((list) => list.find((row) => row.lap === lap)?.time).filter(Number.isFinite))
+
+  // The car's lap time on `lap` on `tyre` at `tyreAge`: its real racing lap there (or the nearest within three
+  // laps), moved by the model's difference between the planned tyre and the one it really had. The real lap
+  // carries the track, the fuel load and the weather of that moment; the model only the tyres. A car that had
+  // retired by then gets the model alone.
+  const racingLap = (lap) => {
+    const row = lapsOf.find((item) => item.lap === lap)
+    return row && Number.isFinite(row.time) && !row.in && !row.out && !neutral.has(lap) && lap > 1 ? row : null
+  }
+  const paceOn = (lap, tyre, tyreAge) => {
+    for (const offset of [0, -1, 1, -2, 2, -3, 3]) {
+      const row = racingLap(lap + offset)
+      const had = row ? tyreOn(index, number, row.lap) : null
+      if (had) return row.time + model.lapTime(number, tyre, tyreAge) - model.lapTime(number, had.compound, had.age)
+    }
+    return model.lapTime(number, tyre, tyreAge)
+  }
+
+  // Under a neutralisation the car crosses the line behind the car it followed at the end of the lap before, on
+  // that car's real timing, at the gap it had: closed up to a second at most behind the Safety Car or after a red
+  // flag, kept under the VSC. In the lead, ahead of the car that followed it. Cars driving through the pit lane
+  // on that lap are passed over.
+  const queuedEnd = (lap, previous, kind) => {
+    const field = [...ends]
+      .filter(([other, byLap]) => other !== number && byLap.has(lap - 1) && byLap.has(lap) && !pitLaps.has(`${other}:${lap}`))
+      .map(([, byLap]) => ({ before: byLap.get(lap - 1), after: byLap.get(lap) }))
+    const close = (gap) => (kind === 'vsc' ? gap : Math.min(gap, 1))
+    // After a red flag everyone has come through the pit lane, so nobody is passed over then.
+    if (kind === 'red') field.push(...[...ends].filter(([other, byLap]) => other !== number && byLap.has(lap - 1) && byLap.has(lap) && pitLaps.has(`${other}:${lap}`)).map(([, byLap]) => ({ before: byLap.get(lap - 1), after: byLap.get(lap) })))
+    const ahead = field.filter((other) => other.before <= previous).sort((a, b) => b.before - a.before)[0]
+    if (ahead) return ahead.after + close(previous - ahead.before)
+    const behind = field.filter((other) => other.before > previous).sort((a, b) => a.before - b.before)[0]
+    return behind ? behind.after - close(behind.before - previous) : null
+  }
+
   const laps = []
   for (let lap = fromLap + 1; lap <= index.lapCount; lap += 1) {
-    const real = lapsOf.find((row) => row.lap === lap)
-    const realTime = real && Number.isFinite(real.time) && lap <= realUntil && !real.in ? real.time : null
+    const realTime = realTimeOf(lapsOf.find((row) => row.lap === lap))
     let time
     if (realTime !== null) time = realTime
-    else if (neutral.has(lap)) time = median([...index.laps.values()].map((list) => list.find((row) => row.lap === lap)?.time).filter(Number.isFinite))
-    else time = model.lapTime(number, compound, age + 1)
+    else if (neutral.has(lap)) {
+      const queued = queuedEnd(lap, end, neutral.get(lap))
+      time = queued !== null && queued > end ? queued - end : fieldMedian(lap)
+    } else time = paceOn(lap, compound, age + 1)
     if (!Number.isFinite(time)) return null
     age += 1
     end += time
 
     const stop = plan.find((item) => item.lap === lap)
     if (stop) {
-      end += lossFor(losses, neutral.get(lap) || null)
+      if (lap >= realUntil) end += lossFor(losses, atStop.get(lap) || null)
       compound = stop.compound
       age = 0
     }

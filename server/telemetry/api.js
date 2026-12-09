@@ -5,6 +5,8 @@
 //                                                          drivers and the circuit (:weekend as in /api/results)
 //   GET /api/telemetry/:season/:weekend/:session/lap/:driver/:lap
 //                                                          one lap's car data along its distance
+//   GET /api/telemetry/circuit/:circuitKey?season=          a circuit's pit stop costs and corners (MultiViewer),
+//                                                          by F1's circuit key, for the Live page's pit board
 //
 // Sessions and laps nobody has opened yet are read from OpenF1 on the spot (a few seconds); after that they come
 // from the database. A visitor can start only so many of those downloads in a while, so one person cannot use up
@@ -74,6 +76,19 @@ function telemetryRouter({ telemetry = createTelemetry(), seasons = seasonNumber
       if (!payload) return res.status(404).json({ error: 'No results for this season yet', code: 'not-found' });
       res.set('Cache-Control', 'public, max-age=300');
       return res.json(payload);
+    } catch (error) {
+      return fail(res, error);
+    }
+  });
+
+  router.get('/telemetry/circuit/:circuitKey', async (req, res) => {
+    const circuitKey = /^\d{1,4}$/.test(req.params.circuitKey) ? Number(req.params.circuitKey) : null;
+    const season = seasonOf(String(req.query.season || new Date(now()).getUTCFullYear()));
+    if (circuitKey === null || season === null) return res.status(404).json({ error: 'No such circuit', code: 'not-found' });
+    try {
+      const shape = await telemetry.circuit(circuitKey, season);
+      res.set('Cache-Control', shape ? 'public, max-age=86400' : 'public, max-age=600');
+      return res.json({ circuitKey, season, pitLoss: shape?.pitLoss || null, corners: shape?.corners || [] });
     } catch (error) {
       return fail(res, error);
     }

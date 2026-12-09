@@ -381,6 +381,48 @@ test('the API answers bad addresses with 404 and maps the service errors', async
   assert.strictEqual((await request(router, '/api/telemetry/2025/yas_marina/race/lap/1/7')).status, 200);
 });
 
+test('the circuit answer gives the Live page its pit stop costs', async () => {
+  const asked = [];
+  const telemetry = {
+    circuit: async (key, season) => {
+      asked.push([key, season]);
+      return key === 14 ? { pitLoss: { normal: 21.8, sc: 14.2, vsc: 15.1 }, corners: [{ number: 1, letter: null, share: 0.1 }] } : null;
+    }
+  };
+  const router = telemetryRouter({ telemetry, now: () => NOW });
+  const known = await request(router, '/api/telemetry/circuit/14?season=2024');
+  assert.strictEqual(known.status, 200);
+  assert.deepStrictEqual(known.body.pitLoss, { normal: 21.8, sc: 14.2, vsc: 15.1 });
+  assert.strictEqual(known.headers.get('cache-control'), 'public, max-age=86400');
+  const unknown = await request(router, '/api/telemetry/circuit/999');
+  assert.strictEqual(unknown.body.pitLoss, null);
+  assert.deepStrictEqual(asked, [[14, 2024], [999, 2026]], 'the season defaults to this year');
+  assert.strictEqual((await request(router, '/api/telemetry/circuit/abc')).status, 404);
+  assert.strictEqual((await request(router, '/api/telemetry/circuit/14?season=1999')).status, 404);
+});
+
+test('a circuit MultiViewer does not know is not asked again for hours', async () => {
+  let clock = NOW;
+  let calls = 0;
+  const telemetry = createTelemetry({
+    store: fakeStore(),
+    openf1: fakeOpenf1(),
+    multiviewer: async () => {
+      calls += 1;
+      return null;
+    },
+    now: () => clock,
+    log: { warn() {} }
+  });
+  assert.strictEqual(await telemetry.circuit(999, 2025), null);
+  assert.strictEqual(calls, 2, 'this season and the one before');
+  assert.strictEqual(await telemetry.circuit(999, 2025), null);
+  assert.strictEqual(calls, 2);
+  clock += 7 * 60 * 60 * 1000;
+  await telemetry.circuit(999, 2025);
+  assert.strictEqual(calls, 4);
+});
+
 test('one visitor can start only so many downloads in ten minutes, and stored answers do not count', async () => {
   const stored = new Set(['2025/yas_marina/race']);
   // A stand-in service: stored sessions answer at once, the rest ask the gate as a download would.

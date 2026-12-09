@@ -24,6 +24,8 @@ const SETTLED_AFTER = 6 * HOUR;
 // Raise when process.js changes what a session document holds: stored documents of other versions are read
 // again from OpenF1 (and still served while that cannot happen).
 const SESSION_VERSION = 2;
+const CIRCUIT_MISSING_RETRY = 6 * HOUR;
+const CIRCUIT_FAILED_RETRY = 10 * MINUTE;
 const RECHECK_UNSETTLED = 10 * MINUTE;
 // More waiting requests than this and new downloads are refused until the queue drains.
 const MAX_QUEUE = 24;
@@ -132,11 +134,16 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
 
   // ---------- the circuit ----------
 
+  // The Live page asks for every visitor during a race, so a circuit MultiViewer does not know, or a failed
+  // answer, is not asked again for a while.
+  const circuitMissing = new Map();
+
   async function circuit(circuitKey, season) {
     if (!Number.isFinite(circuitKey)) return null;
     const key = `multiviewer/circuit/${circuitKey}/${season}`;
     const cached = await store.getCache(key);
     if (cached && now() - Date.parse(cached.fetchedAt) < CIRCUIT_REFRESH) return cached.data;
+    if ((circuitMissing.get(key) || 0) > now()) return cached?.data || null;
 
     return once(key, async () => {
       try {
@@ -144,9 +151,11 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
         if (!info) info = await multiviewer(circuitKey, season - 1);
         const shape = info ? circuitFromMultiviewer(info) : null;
         if (shape) await store.saveCache(key, shape, new Date(now()).toISOString());
+        else circuitMissing.set(key, now() + CIRCUIT_MISSING_RETRY);
         return shape || cached?.data || null;
       } catch (error) {
         log.warn?.(`Telemetry: circuit ${circuitKey}/${season}: ${error.message}`);
+        circuitMissing.set(key, now() + CIRCUIT_FAILED_RETRY);
         return cached?.data || null;
       }
     });

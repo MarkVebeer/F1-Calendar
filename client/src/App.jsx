@@ -1,29 +1,34 @@
 import { useEffect } from 'react'
 import Calendar from './Calendar'
+import Results from './Results'
 import AdminPanel from './AdminPanel'
 import DiscordDashboard from './DiscordDashboard'
+import { onNavClick, usePathname } from './navigation'
 
-// Three pages: the public calendar (/), the Discord dashboard (/discord) and the admin panel (/admin).
-// Links between them are ordinary page loads; the calendar keeps its weekend links in the hash (#/2026/losail).
+// Four pages: the public calendar (/) and results (/results), the Discord dashboard (/discord) and the admin panel
+// (/admin). Calendar and Results switch in place (navigation.js); links to the dashboards are ordinary page loads.
+// Both public pages keep their own links in the hash (#/2026/losail, #/2026/yas_marina/race).
 const PAGES = {
+  '/': { title: 'F1 Calendar', Page: Calendar },
+  '/results': { title: 'Results · F1 Calendar', Page: Results },
   '/discord': { title: 'Discord reminders · F1 Calendar', Page: DiscordDashboard },
   '/admin': { title: 'Admin · F1 Calendar', Page: AdminPanel }
 }
 
-function currentPage() {
-  const path = window.location.pathname.replace(/\/+$/, '') || '/'
-  return PAGES[path] || null
-}
-
 function App() {
-  const page = currentPage()
+  const pathname = usePathname()
+  const page = PAGES[pathname.replace(/\/+$/, '') || '/'] || PAGES['/']
 
   useEffect(() => {
-    if (page) document.title = page.title
+    document.title = page.title
   }, [page])
 
-  if (page) return <page.Page />
-  return <Calendar />
+  useEffect(() => {
+    document.addEventListener('click', onNavClick)
+    return () => document.removeEventListener('click', onNavClick)
+  }, [])
+
+  return <page.Page />
 }
 
 export default App

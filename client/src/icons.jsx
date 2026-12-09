@@ -34,6 +34,8 @@ export const SettingsIcon = (p) => (
   </Icon>
 )
 export const ChevronIcon = (p) => <Icon {...p}><path d="m9 6 6 6-6 6" /></Icon>
+export const ChevronUpIcon = (p) => <Icon {...p}><path d="m6 15 6-6 6 6" /></Icon>
+export const ChevronDownIcon = (p) => <Icon {...p}><path d="m6 9 6 6 6-6" /></Icon>
 export const ClockIcon = (p) => <Icon {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></Icon>
 export const BackIcon = (p) => <Icon {...p}><path d="M15 6l-6 6 6 6" /></Icon>
 export const PlusIcon = (p) => <Icon {...p}><path d="M12 5v14M5 12h14" /></Icon>

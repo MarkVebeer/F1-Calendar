@@ -3,52 +3,20 @@ import './calendar.css'
 import BuildInfo from './BuildInfo'
 import TrackDrawing from './TrackDrawing'
 import Sheet, { holdScroll } from './Sheet'
+import SiteHeader from './SiteHeader'
+import SettingsSheet, { normalizeSearch } from './SettingsSheet'
 import { useTheme } from './theme'
+import { deviceTimeZone, useTimeZone } from './timezone'
 import { buildWeekendTimeline, groupBySeason, isWeekendFinished, selectVisibleWeekends } from './weekends'
 import { describeSession, isAllDay, isTimeTbc, weekendKey } from './sessions'
 import { addDays, allDayInZone, countdownParts, dateBlock, dayKey, formatDateRange, formatDay, formatTime, timeZoneCity, timeZoneLabel, titleCaseName } from './format'
-import { BellIcon, ChevronIcon, CloseIcon, MoonIcon, SearchIcon, SettingsIcon, SunIcon, WeatherIcon, describeWeather } from './icons'
+import { ChevronIcon, CloseIcon, SearchIcon, WeatherIcon, describeWeather } from './icons'
 
 const DEFAULT_PAST_WEEKENDS_VISIBLE = 1
 const SOON_MS = 60 * 60 * 1000
 const DEFAULT_SESSION_MS = 2 * 60 * 60 * 1000
 const FORECAST_LEAD_DAYS = 6
-const TIMEZONE_KEY = 'f1-timezone'
 const DEVICE_NOTICE_KEY = 'f1-timezone-notice-dismissed'
-
-const ALL_TIMEZONES = (() => {
-  try {
-    return Intl.supportedValuesOf('timeZone')
-  } catch {
-    return ['UTC']
-  }
-})()
-
-function deviceTimeZone() {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-  } catch {
-    return 'UTC'
-  }
-}
-
-function readStored(key, fallback) {
-  try {
-    return localStorage.getItem(key) || fallback
-  } catch {
-    return fallback
-  }
-}
-
-function normalizeSearch(value) {
-  return String(value || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9\s-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
 
 // ---------- data model ----------
 
@@ -305,6 +273,12 @@ function Schedule({ weekend, nowMs, timeZone, weather, highlight, headingLevel =
   )
 }
 
+// A Grand Prix weekend with at least one finished session has results to show (from 2023, see server/results).
+function hasResults(weekend, nowMs) {
+  if (weekend.isCustom || weekend.isTesting || !weekend.grandPrix.circuit_id || weekend.grandPrix.season < 2023) return false
+  return weekend.grandPrix.events.some((event) => sessionStatus(event, nowMs) === 'done')
+}
+
 function WeekendSheet({ weekend, highlight, nowMs, timeZone, weather, onClose, onOpenSettings }) {
   const { grandPrix } = weekend
   return (
@@ -322,70 +296,18 @@ function WeekendSheet({ weekend, highlight, nowMs, timeZone, weather, onClose, o
       <div className="sheet-body">
         {!weekend.isCustom && <TrackDrawing circuitId={grandPrix.circuit_id} name={weekend.title} className="sheet-track" />}
         <Schedule weekend={weekend} nowMs={nowMs} timeZone={timeZone} weather={weather} highlight={highlight} headingLevel={3} onOpenSettings={onOpenSettings} />
+        {hasResults(weekend, nowMs) && (
+          <a className="sheet-link" href={`/results#/${weekend.linkKey}`} data-nav>
+            <span>
+              <span className="sheet-link-title">Results and points</span>
+              <span className="sheet-link-meta">Every session's classification and the standings after this weekend</span>
+            </span>
+            <ChevronIcon size={18} />
+          </a>
+        )}
         <p className="sheet-foot">
           Want reminders before each session? <a href="/discord">Set them up for your Discord server</a>.
         </p>
-      </div>
-    </div>
-  )
-}
-
-function SettingsSheet({ theme, onThemeChange, timeZone, onTimeZoneChange, onClose }) {
-  const [query, setQuery] = useState('')
-  const device = deviceTimeZone()
-  const normalized = normalizeSearch(query).replace(/\s+/g, '_')
-  const matches = useMemo(() => {
-    const pool = ALL_TIMEZONES.filter((zone) => !normalized || zone.toLowerCase().includes(normalized))
-    const pinned = [device, 'UTC'].filter((zone, index, list) => list.indexOf(zone) === index && (!normalized || zone.toLowerCase().includes(normalized)))
-    return [...pinned, ...pool.filter((zone) => !pinned.includes(zone))].slice(0, 80)
-  }, [normalized, device])
-
-  return (
-    <div className="sheet-inner">
-      <div className="sheet-head">
-        <h2 id="settings-title" className="sheet-title" tabIndex={-1} data-autofocus>Settings</h2>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
-          <CloseIcon />
-        </button>
-      </div>
-      <div className="sheet-body">
-        <fieldset className="setting">
-          <legend className="setting-title">Theme</legend>
-          <div className="segmented">
-            {[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([value, label]) => (
-              <label key={value} className="segment">
-                <input type="radio" name="theme" value={value} checked={theme === value} onChange={() => onThemeChange(value)} />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <fieldset className="setting">
-          <legend className="setting-title">Timezone</legend>
-          <p className="setting-hint">Session times are shown in {timeZoneCity(timeZone)} time ({timeZoneLabel(timeZone)}).</p>
-          <label className="field">
-            <span className="sr-only">Search timezones</span>
-            <SearchIcon size={18} />
-            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search a city or region" autoComplete="off" />
-          </label>
-          <div className="zone-list" role="radiogroup" aria-label="Timezone">
-            {matches.length === 0 && <p className="setting-hint">No timezone matches “{query}”. Try a city such as Budapest or London.</p>}
-            {matches.map((zone) => (
-              <label key={zone} className="zone">
-                <input type="radio" name="timezone" value={zone} checked={zone === timeZone} onChange={() => onTimeZoneChange(zone)} />
-                <span className="zone-name">{zone.replace(/_/g, ' ')}{zone === device ? ' (this device)' : ''}</span>
-                <span className="zone-label">{timeZoneLabel(zone)}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <section className="setting" aria-labelledby="discord-setting-title">
-          <h3 id="discord-setting-title" className="setting-title">Discord reminders</h3>
-          <p className="setting-hint">Server admins can post session reminders and weather to their own Discord server.</p>
-          <a className="button" href="/discord">Open the Discord dashboard</a>
-        </section>
       </div>
     </div>
   )
@@ -404,7 +326,7 @@ export default function Calendar() {
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [route, setRoute] = useState(() => parseRoute(window.location.hash))
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [timeZone, setTimeZone] = useState(() => readStored(TIMEZONE_KEY, deviceTimeZone()))
+  const [timeZone, changeTimeZone] = useTimeZone()
   const [noticeDismissed, setNoticeDismissed] = useState(() => {
     try {
       return sessionStorage.getItem(DEVICE_NOTICE_KEY) === '1'
@@ -460,15 +382,6 @@ export default function Calendar() {
       document.removeEventListener('click', onClick)
     }
   }, [])
-
-  const changeTimeZone = (zone) => {
-    setTimeZone(zone)
-    try {
-      localStorage.setItem(TIMEZONE_KEY, zone)
-    } catch {
-      // the choice then lasts for this visit only
-    }
-  }
 
   const weekends = useMemo(() => (races ? buildWeekends(races) : []), [races])
   const featured = useMemo(() => featuredWeekend(weekends, nowMs), [weekends, nowMs])
@@ -528,28 +441,12 @@ export default function Calendar() {
   return (
     <div className="cal">
       <a className="skip-link" href="#calendar-main">Skip to calendar</a>
-      <header className="cal-header">
-        <h1 className="wordmark">F1 <span>Calendar</span></h1>
-        <div className="header-actions">
-          {/* The way in for server admins; the admin panel stays reachable by its address only. */}
-          <a className="header-link" href="/discord" aria-label="Discord reminders">
-            <BellIcon size={18} />
-            <span className="header-link-long" aria-hidden="true">Discord reminders</span>
-            <span className="header-link-short" aria-hidden="true">Reminders</span>
-          </a>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={() => setPreference(resolved === 'dark' ? 'light' : 'dark')}
-            aria-label={resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          >
-            {resolved === 'dark' ? <SunIcon /> : <MoonIcon />}
-          </button>
-          <button type="button" className="icon-button" onClick={() => setSettingsOpen(true)} aria-label="Settings">
-            <SettingsIcon />
-          </button>
-        </div>
-      </header>
+      <SiteHeader
+        page="calendar"
+        resolvedTheme={resolved}
+        onToggleTheme={() => setPreference(resolved === 'dark' ? 'light' : 'dark')}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
 
       {showDeviceNotice && (
         <div className="notice" role="status">

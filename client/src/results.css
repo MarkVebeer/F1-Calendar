@@ -1,0 +1,757 @@
+/* The results page (Results.jsx, ResultsTables.jsx) in The Paddock Standard. It builds on calendar.css:
+   the same tokens, cards, rows, chips, segmented control and sheet. New here: the timing column (every
+   classification reads position, team dot, name, then the deciding figure on the right), the team dot,
+   and the neutral up / down marks for places gained or lost. */
+
+/* ---------- controls ---------- */
+
+.results-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  padding: 4px 0 20px;
+}
+
+/* A native select dressed as a field: the platform's own picker on phones. */
+.picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  transition: border-color 150ms var(--ease-out);
+}
+
+.picker:hover {
+  border-color: var(--text-3);
+}
+
+.picker:has(select:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.cal .picker select,
+.sheet .picker select {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 40px 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  /* 16px keeps iPhone from zooming in on the picker. */
+  font-size: 1rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.cal .picker select:focus-visible {
+  outline: none;
+}
+
+.picker option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.picker svg {
+  position: absolute;
+  right: 12px;
+  color: var(--text-2);
+  pointer-events: none;
+}
+
+/* A short label over the closed select ("Round 12"); the list itself keeps the full option texts. */
+.picker-value {
+  position: absolute;
+  left: 14px;
+  right: 40px;
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.cal .picker--labelled select {
+  color: transparent;
+}
+
+/* The segmented control with any number of equal segments (calendar.css draws the track and segments). */
+.segmented--2,
+.segmented--4,
+.segmented--5 {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.view-switch .segment span,
+.standings-switch .segment span {
+  padding: 0 16px;
+}
+
+/* ---------- featured weekend ---------- */
+
+.featured-result {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.podium-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.podium-when {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.podium-empty {
+  color: var(--text-2);
+}
+
+.podium {
+  list-style: none;
+  display: grid;
+}
+
+.podium-row {
+  display: grid;
+  grid-template-columns: 28px 8px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "pos dot driver figure"
+    ". . team .";
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 0;
+}
+
+.podium-row .team-dot {
+  grid-area: dot;
+}
+
+.podium-row + .podium-row {
+  border-top: 1px solid var(--line);
+}
+
+.podium-pos {
+  grid-area: pos;
+  font-size: 1.375rem;
+  font-weight: 800;
+  line-height: 1;
+  text-align: right;
+}
+
+.podium-driver {
+  grid-area: driver;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.podium-team {
+  grid-area: team;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.podium-figure {
+  grid-area: figure;
+  font-size: 1rem;
+  font-weight: 700;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.featured-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 16px;
+  padding-top: 6px;
+}
+
+.session-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Session shortcuts: the timezone chip's pill, a 32px chip with a 44px tap area. */
+.cal a.session-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 150ms var(--ease-out);
+}
+
+.session-link::after {
+  content: "";
+  position: absolute;
+  inset: -6px -3px;
+}
+
+.cal a.session-link:hover {
+  border-color: var(--text-3);
+}
+
+.cal a.session-link--empty {
+  color: var(--text-3);
+}
+
+.session-link .live-dot,
+.session-tab .live-dot {
+  color: var(--live);
+}
+
+/* ---------- the season's other weekends ---------- */
+
+.result-row .row-body {
+  gap: 3px;
+  container: result-row / inline-size;
+}
+
+.result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.podium-line {
+  display: block;
+  font-size: 0.8125rem;
+}
+
+.podium-line-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+
+.podium-line-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.podium-line-session {
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.podium-line-code {
+  display: none;
+}
+
+.podium-line-none {
+  color: var(--text-3);
+}
+
+@container result-row (max-width: 299px) {
+  .podium-line-last {
+    display: none;
+  }
+
+  .podium-line-code {
+    display: inline;
+  }
+}
+
+.season-more {
+  margin-top: 20px;
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+
+.season-more a {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---------- team dot and change marks ---------- */
+
+.team-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--team, var(--text-3));
+}
+
+.change {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.change svg {
+  flex: none;
+}
+
+/* ---------- the timing column, as a table ---------- */
+
+.timing-board {
+  container: timing-board / inline-size;
+}
+
+.timing-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+
+/* Every cell starts on the same first line: position, dot, name and figure read across as one row, with the
+   team (narrow) and the points a round added underneath. */
+.timing-table th,
+.timing-table td {
+  padding: 10px 0 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  font-weight: inherit;
+}
+
+.timing-table th:first-child,
+.timing-table td:first-child {
+  padding-left: 0;
+}
+
+.timing-table thead th {
+  vertical-align: bottom;
+  padding-top: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.timing-table abbr {
+  text-decoration: none;
+}
+
+.timing-table tbody tr + tr > * {
+  border-top: 1px solid var(--line);
+}
+
+.timing-table .t-pos {
+  width: 36px;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pos-label {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+
+.timing-table .t-name {
+  font-weight: 600;
+}
+
+.name-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Centred on the name's line. */
+.name-cell .team-dot {
+  margin-top: calc((1.3em - 8px) / 2);
+}
+
+.name-text {
+  display: grid;
+  min-width: 0;
+}
+
+.name-main {
+  display: block;
+}
+
+.name-sub {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.fastest {
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: -2px;
+  color: var(--text-2);
+}
+
+.fastest--wide {
+  display: none;
+}
+
+.timing-table .t-text {
+  color: var(--text-2);
+}
+
+.timing-table .t-num {
+  color: var(--text-2);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.timing-table .t-num .change {
+  margin-left: 6px;
+  vertical-align: -2px;
+}
+
+.timing-table .t-figure,
+.timing-table .t-points {
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.timing-table .t-points {
+  width: 3.25em;
+}
+
+.t-part {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.t-none,
+.t-status {
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.timing-table tr.is-out .t-name,
+.timing-table tr.is-out .t-pos {
+  color: var(--text-2);
+  font-weight: 550;
+}
+
+/* Standings: the places gained or lost since the previous round, under the position. */
+.timing-table .t-pos .change {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.t-points--total {
+  font-size: 1rem;
+}
+
+.t-gained {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* The key to the fastest-lap mark, under a race or sprint classification. */
+.timing-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.timing-key svg {
+  flex: none;
+}
+
+/* Narrow: name with the team underneath and the deciding figure. Wide: every column. */
+.timing-table .col-wide {
+  display: none;
+}
+
+@container timing-board (min-width: 540px) {
+  .timing-table .col-wide {
+    display: table-cell;
+  }
+
+  .timing-table .col-narrow,
+  .timing-table .name-sub {
+    display: none;
+  }
+
+  .timing-table .fastest--wide {
+    display: inline-block;
+  }
+}
+
+/* ---------- weekend sheet ---------- */
+
+.sheet.sheet--results {
+  width: min(720px, calc(100vw - 2 * var(--gutter)));
+}
+
+.results-sheet-body {
+  padding-top: 0;
+}
+
+/* The session switch stays in reach while a long classification scrolls under it. Rows pass under a 12px band
+   that fades out, so nothing is cut flush against the switch. At rest the band covers only the sheet's gap. */
+.session-tabs-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 14px 0 12px;
+  margin-bottom: -12px;
+  background: linear-gradient(to bottom, var(--surface) calc(100% - 12px), transparent);
+}
+
+.session-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 0.875rem;
+  font-weight: 650;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: color 150ms var(--ease-out);
+}
+
+.session-tab::after {
+  content: "";
+  position: absolute;
+  inset: -4px -2px;
+}
+
+.session-tab:hover {
+  color: var(--text);
+}
+
+.session-tab--empty {
+  color: var(--text-3);
+}
+
+.session-tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.session-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.session-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.session-title {
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.session-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.session-empty,
+.session-error {
+  padding: 18px 16px;
+  background: var(--surface-2);
+  border-radius: var(--radius-inner);
+  color: var(--text-2);
+}
+
+.session-error {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.table-skeleton {
+  display: grid;
+  gap: 6px;
+}
+
+.table-skeleton span {
+  height: 44px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+/* ---------- standings ---------- */
+
+.standings {
+  display: grid;
+  gap: 12px;
+}
+
+.standings-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+}
+
+/* Sized for its short label: a native select would otherwise take the width of its longest option. */
+.picker--round {
+  width: 8.75rem;
+}
+
+.standings-meta {
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+
+.standings-grid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+.standings-block {
+  padding: 16px 16px 6px;
+  background: var(--surface);
+  border-radius: var(--radius-card);
+}
+
+.standings-title {
+  margin-bottom: 10px;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+/* One table at a time below 960px, chosen with the Drivers / Teams switch; its heading is then the switch. */
+@media (max-width: 959px) {
+  .standings-grid--drivers .standings-block--teams,
+  .standings-grid--teams .standings-block--drivers {
+    display: none;
+  }
+
+  .standings-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
+
+/* ---------- loading ---------- */
+
+.skeleton-control {
+  height: 46px;
+  border-radius: var(--radius-inner);
+  background: var(--surface);
+}
+
+.skeleton-card--results {
+  height: 460px;
+}
+
+/* ---------- wider screens ---------- */
+
+@media (min-width: 720px) {
+  .results-controls {
+    grid-template-columns: auto auto;
+    justify-content: start;
+  }
+
+  .standings-controls {
+    grid-template-columns: auto auto;
+    justify-content: start;
+  }
+
+  .standings-block {
+    padding: 20px 20px 8px;
+  }
+}
+
+@media (min-width: 960px) {
+  .featured.featured--results {
+    grid-template-areas:
+      "intro track"
+      "result track";
+  }
+
+  .featured--results .featured-result {
+    grid-area: result;
+  }
+
+  .standings-switch {
+    display: none;
+  }
+
+  .standings-grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+}
+
+/* Phones: the weekend sheet is a bottom sheet, full width (calendar.css). */
+@media (max-width: 640px) {
+  .sheet.sheet--results {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picker,
+  .cal a.session-link,
+  .session-tab {
+    transition: none;
+  }
+}

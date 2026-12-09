@@ -187,28 +187,88 @@ body.cal-body {
 
 /* ---------- header, notice, search ---------- */
 
+/* Wordmark and actions on one row; the Calendar / Results switch below them on phones and beside the
+   wordmark from 720px (see the wider-screens block). */
 .cal-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "wordmark actions"
+    "pages pages";
   align-items: center;
-  justify-content: space-between;
+  gap: 8px 16px;
   padding: 12px 0 8px;
 }
 
 .wordmark {
+  grid-area: wordmark;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   font-size: 1.25rem;
   font-weight: 800;
   letter-spacing: -0.01em;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .wordmark span {
   color: var(--accent-text);
+  margin-left: 0.25em;
+}
+
+/* On every page but the calendar the wordmark is the way home. */
+.cal a.wordmark {
+  text-decoration: none;
 }
 
 .header-actions {
+  grid-area: actions;
+  justify-self: end;
   display: flex;
   gap: 4px;
   margin-right: -10px;
+}
+
+/* The page switch: the segmented control, with links for segments. 36px segments in a 4px track make 44px. */
+.page-switch {
+  grid-area: pages;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface-2);
+  border-radius: var(--radius-inner);
+}
+
+.cal .page-switch a {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-2);
+  text-decoration: none;
+  transition: color 150ms var(--ease-out);
+}
+
+.page-switch a::after {
+  content: "";
+  position: absolute;
+  inset: -4px -2px;
+}
+
+.cal .page-switch a:hover {
+  color: var(--text);
+}
+
+.cal .page-switch a[aria-current="page"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
 }
 
 .icon-button {
@@ -852,13 +912,14 @@ body.cal-body {
   line-height: 1.15;
 }
 
+/* A weekend across two months breaks its label after the dash (OCT– over NOV) rather than run through the rule. */
 .row-month {
   font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.06em;
+  text-align: center;
   text-transform: uppercase;
   color: var(--accent-text);
-  white-space: nowrap;
 }
 
 .row-days {
@@ -1169,6 +1230,40 @@ html:root.sheet-settling {
   color: var(--text);
 }
 
+/* A way on from the sheet (the weekend's results, the standings after a round): a raised row with a chevron. */
+.sheet a.sheet-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 12px 10px 16px;
+  background: var(--surface-2);
+  border-radius: var(--radius-inner);
+  text-decoration: none;
+  transition: background-color 150ms var(--ease-out);
+}
+
+.sheet a.sheet-link:hover {
+  background: color-mix(in srgb, var(--surface-2), var(--text) 6%);
+}
+
+.sheet-link-title {
+  display: block;
+  font-weight: 650;
+}
+
+.sheet-link-meta {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.sheet-link svg {
+  flex: none;
+  color: var(--text-3);
+}
+
 .sheet-foot {
   padding-top: 12px;
   border-top: 1px solid var(--line);
@@ -1365,6 +1460,9 @@ html:root.sheet-settling {
   }
 
   .cal-header {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-areas: "wordmark pages actions";
+    column-gap: 24px;
     padding: 20px 0 12px;
   }
 
@@ -1447,7 +1545,9 @@ html:root.sheet-settling {
   .icon-button,
   .row,
   .field,
-  .button {
+  .button,
+  .cal .page-switch a,
+  .sheet a.sheet-link {
     transition: none;
   }
 }

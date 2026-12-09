@@ -206,7 +206,16 @@ export function pathPoint(points, p) {
   return [x1 + (x2 - x1) * share, y1 + (y2 - y1) * share]
 }
 
+// Turns a point by `degrees` about the origin, as the track script turns each circuit's path.
+export function rotatePoint([x, y], degrees) {
+  const radians = (degrees * Math.PI) / 180
+  const cos = Math.cos(radians)
+  const sin = Math.sin(radians)
+  return [x * cos - y * sin, x * sin + y * cos]
+}
+
 // Fits a path into a box `width` wide, `padding` in from each edge; y grows downwards on screen.
+// project() places any other point (already turned like the path) on the same box.
 export function fitPath(points, width, padding) {
   const xs = points.map(([x]) => x)
   const ys = points.map(([, y]) => y)
@@ -215,9 +224,11 @@ export function fitPath(points, width, padding) {
   const spanX = Math.max(...xs) - minX || 1
   const spanY = maxY - Math.min(...ys) || 1
   const scale = (width - padding * 2) / spanX
+  const project = ([x, y]) => [Math.round(((x - minX) * scale + padding) * 10) / 10, Math.round(((maxY - y) * scale + padding) * 10) / 10]
   return {
     width,
     height: Math.round(spanY * scale + padding * 2),
-    points: points.map(([x, y]) => [Math.round(((x - minX) * scale + padding) * 10) / 10, Math.round(((maxY - y) * scale + padding) * 10) / 10])
+    points: points.map(project),
+    project
   }
 }

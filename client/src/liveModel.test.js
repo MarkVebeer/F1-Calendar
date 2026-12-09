@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { applyPatch, estimatedProgress, fitPath, lapAhead, pathPoint, carState, clockRemainingMs, compound, formatAge, formatClock, gapText, intervalText, liveFreshness, pitStops, progressLine, stintText, strategyLaps } from './liveModel'
+import { applyPatch, estimatedProgress, rotatePoint, fitPath, lapAhead, pathPoint, carState, clockRemainingMs, compound, formatAge, formatClock, gapText, intervalText, liveFreshness, pitStops, progressLine, stintText, strategyLaps } from './liveModel'
 
 const live = {
   status: 'live',
@@ -102,6 +102,8 @@ test('estimated map: a car moves on from its last timing point at its pace, but 
   expect(pathPoint(square, 0.875)).toEqual([0, 5])
   const fitted = fitPath(square, 120, 10)
   expect(fitted).toMatchObject({ width: 120, height: 120 })
+  expect(fitted.project([5, 5])).toEqual([60, 60])
+  expect(rotatePoint([10, 0], 90).map((value) => Math.round(value))).toEqual([0, 10])
   // North up: the path's top edge (largest y) is drawn at the top.
   expect(fitted.points[2]).toEqual([110, 10])
 })

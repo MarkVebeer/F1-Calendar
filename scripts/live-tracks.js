@@ -109,6 +109,7 @@ async function buildCircuit(meeting) {
       const { x, y } = positionAt(samples, t);
       points.push([x, y]);
     }
+    const rotation = bestRotation(points);
     const s1 = lap.duration_sector_1 * 1000;
     const s2 = lap.duration_sector_2 * 1000;
     return {
@@ -119,7 +120,9 @@ async function buildCircuit(meeting) {
       // Where sectors 2 and 3 start, as a share of the lap's time.
       sectors: [Number((s1 / lapMs).toFixed(4)), Number(((s1 + s2) / lapMs).toFixed(4))],
       segments: [lap.segments_sector_1.length, lap.segments_sector_2.length, lap.segments_sector_3.length],
-      points: rotate(points, bestRotation(points))
+      // The path is turned by this many degrees; car positions from F1 TV are turned the same way.
+      rotation,
+      points: rotate(points, rotation)
     };
   }
   throw new Error('no lap with a full path');

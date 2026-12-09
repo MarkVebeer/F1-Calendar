@@ -11,8 +11,11 @@ import { ChangeMark, TeamDot } from './ResultsTables'
 import { useTheme } from './theme'
 import { useTimeZone } from './timezone'
 import { formatDay, formatTime, timeZoneLabel } from './format'
-import { AlertIcon } from './icons'
+import { AlertIcon, CloseIcon } from './icons'
 import LiveMap from './LiveMap'
+import F1tvSheet, { F1TV_STATUS } from './F1tvConnect'
+import { dismissArrival, onArrival, takeArrival, useF1tvToken } from './f1tv'
+import { useF1tv } from './f1tvFeed'
 import { STREAM_SILENT_MS, applyPatch, carState, compound, gapText, intervalText, lapTone, liveFreshness, pitStops, progressLine, stintText, strategyLaps, trackTone } from './liveModel'
 
 // The Live page: the timing tower of the session that is on, from the server's own copy of F1's live timing
@@ -207,6 +210,60 @@ function FreshnessBanner({ freshness, updatedAt, timeZone }) {
         </>
       )}
     </div>
+  )
+}
+
+// Speed, gear, throttle and brake for every car, from the visitor's own F1 TV. Numbers carry the values;
+// the two thin bars only help the eye run down the column.
+function CarData({ view, carData }) {
+  const rows = view.order.map((number) => [view.cars[number], carData[number]]).filter(([car, data]) => car && data && !car.retired)
+  if (!rows.length) return null
+  return (
+    <section className="live-section" aria-labelledby="live-cardata-title">
+      <div className="live-map-head">
+        <h2 id="live-cardata-title" className="live-section-title">Car data</h2>
+        <span className="chip chip--live">F1 TV</span>
+      </div>
+      <div className="timing-board live-board">
+        <table className="timing-table live-table car-data">
+          <thead>
+            <tr>
+              <th scope="col" className="t-pos"><abbr title="Position">Pos</abbr></th>
+              <th scope="col">Driver</th>
+              <th scope="col" className="t-num">Speed</th>
+              <th scope="col" className="t-num">Gear</th>
+              <th scope="col">Throttle</th>
+              <th scope="col">Brake</th>
+              <th scope="col" className="t-num col-wide">RPM</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([car, data]) => (
+              <tr key={car.number}>
+                <td className="t-pos">{car.position}</td>
+                <th scope="row" className="t-name">
+                  <span className="name-cell">
+                    <TeamDot team={{ colour: car.colour }} />
+                    <span className="name-main">{car.code}</span>
+                  </span>
+                </th>
+                <td className="t-num">{data.speed ?? '–'}<span className="car-data-unit"> km/h</span></td>
+                <td className="t-num">{data.gear === 0 ? 'N' : data.gear ?? '–'}</td>
+                <td>
+                  <span className="car-data-bar" style={{ '--share': `${Math.max(0, Math.min(100, data.throttle ?? 0))}%` }}>
+                    <span>{data.throttle ?? '–'}%</span>
+                  </span>
+                </td>
+                <td>
+                  <span className={data.brake > 0 ? 'car-data-brake is-on' : 'car-data-brake'}>{data.brake > 0 ? 'On' : 'Off'}</span>
+                </td>
+                <td className="t-num col-wide">{data.rpm ?? '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   )
 }
 
@@ -488,8 +545,15 @@ export default function Live() {
   const { preference, resolved, setPreference } = useTheme()
   const [timeZone, changeTimeZone] = useTimeZone()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [f1tvOpen, setF1tvOpen] = useState(false)
+  // Said once, right after the Connect bookmark brought the visitor back.
+  const [arrival, setArrival] = useState(takeArrival)
+  useEffect(() => onArrival(() => setArrival(takeArrival())), [])
   const { live, connection, health, lastEventAt, retry } = useLive()
   const view = live?.status === 'live' ? live.view : null
+  // The visitor's own F1 TV, only while a session is shown, straight from this browser to Formula 1.
+  const f1tvToken = useF1tvToken()
+  const f1tv = useF1tv(f1tvToken, Boolean(view) && view.status !== 'finished')
   // A second's tick while a session is shown: the clock runs, and the page notices when updates stop coming.
   const nowMs = useNow(view ? 1000 : 0)
   const freshness = view
@@ -519,6 +583,19 @@ export default function Live() {
 
       <main id="live-main" className="cal-main live-main" aria-busy={!live && connection === 'loading'}>
         <h1 className="sr-only">Live timing</h1>
+
+        {arrival && (
+          <div className={`live-freshness live-freshness--${arrival === 'connected' ? 'ok-note' : 'delayed'}`} role="status">
+            <p>
+              {arrival === 'connected'
+                ? <><strong>F1 TV connected in this browser.</strong> Car positions and car data appear while a session is on.</>
+                : <><strong>That F1 TV sign-in could not be read.</strong> Sign in to F1 TV again and click the bookmark, or paste it instead.</>}
+            </p>
+            <button type="button" className="icon-button" onClick={() => { dismissArrival(); setArrival(null) }} aria-label="Dismiss">
+              <CloseIcon size={18} />
+            </button>
+          </div>
+        )}
 
         {!live && connection === 'loading' && (
           <div className="skeleton" aria-hidden="true">
@@ -564,7 +641,8 @@ export default function Live() {
             <FreshnessBanner freshness={freshness} updatedAt={live.updatedAt} timeZone={timeZone} />
             <SessionHeader view={view} nowMs={clockNowMs} />
             <TimingTower view={view} />
-            <LiveMap view={view} clockOffsetMs={clockOffsetMs} />
+            <LiveMap view={view} clockOffsetMs={clockOffsetMs} f1tv={f1tv} onConnect={() => setF1tvOpen(true)} />
+            {f1tv.carData && <CarData view={view} carData={f1tv.carData} />}
             <Strategy view={view} />
             <div className="live-columns">
               <PitStops view={view} />
@@ -579,10 +657,19 @@ export default function Live() {
           Live timing from Formula 1&rsquo;s public timing feed, usually a little ahead of the TV picture.
           {live?.updatedAt ? ` Last update ${formatTime(live.updatedAt, timeZone)} ${timeZoneLabel(timeZone, live.updatedAt)}.` : ''}
         </p>
+        <p>
+          F1 TV: {f1tvToken ? (f1tv.status ? F1TV_STATUS[f1tv.status] : 'connected in this browser.') : 'not connected.'}{' '}
+          <button type="button" className="text-button live-footer-button" onClick={() => setF1tvOpen(true)}>
+            {f1tvToken ? 'Manage' : 'Connect F1 TV'}
+          </button>
+        </p>
         <p>F1 Calendar is an unofficial fan site and is not associated with Formula 1.</p>
         <BuildInfo timeZone={timeZone} />
       </footer>
 
+      <Sheet open={f1tvOpen} onClose={() => setF1tvOpen(false)} labelledBy="f1tv-title" className="sheet--settings">
+        {f1tvOpen && <F1tvSheet token={f1tvToken} status={f1tv.status} timeZone={timeZone} onClose={() => setF1tvOpen(false)} />}
+      </Sheet>
       <Sheet open={settingsOpen} onClose={() => setSettingsOpen(false)} labelledBy="settings-title" className="sheet--settings">
         {settingsOpen && (
           <SettingsSheet

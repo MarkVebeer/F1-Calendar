@@ -1,0 +1,73 @@
+import { expect, test } from 'bun:test'
+import { deflateRawSync } from 'node:zlib'
+import { bookmarkletCode, isExpired, parseToken, tokenInfo } from './f1tv'
+import { connectF1tv, createPositionBuffer, inflateTopic, latestCarData, positionSamples } from './f1tvFeed'
+
+const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
+const token = [part({ alg: 'RS256' }), part({ exp: 2000000000, SubscribedProduct: 'F1 TV Pro' }), 'c2lnbmF0dXJl'].join('.')
+
+test('the token is read from what a visitor pastes, in any of the forms the sign-in cookie comes in', () => {
+  expect(tokenInfo(token)).toEqual({ expiresAt: '2033-05-18T03:33:20.000Z', product: 'F1 TV Pro' })
+  const cookie = JSON.stringify({ data: { subscriptionToken: token } })
+  expect(parseToken(token)).toBe(token)
+  expect(parseToken(cookie)).toBe(token)
+  expect(parseToken(encodeURIComponent(cookie))).toBe(token)
+  expect(parseToken(`login-session=${encodeURIComponent(cookie)}`)).toBe(token)
+  expect(parseToken('my password')).toBeNull()
+  expect(parseToken('{"data":{}}')).toBeNull()
+  expect(isExpired(token, Date.parse('2030-01-01'))).toBe(false)
+  expect(isExpired(token, Date.parse('2034-01-01'))).toBe(true)
+})
+
+test('the bookmark only runs on formula1.com and sends the token to the Live page after the #', () => {
+  const code = bookmarkletCode('http://localhost:3001/live')
+  expect(code.startsWith('javascript:')).toBe(true)
+  const script = decodeURIComponent(code.slice('javascript:'.length))
+  expect(script).toContain('com$/.test(location.hostname)')
+  expect(script).toContain(`location.href="http://localhost:3001/live"+'#f1tv='+encodeURIComponent(t)`)
+  // Nothing else is fetched or sent.
+  expect(script).not.toMatch(/fetch|XMLHttpRequest|sendBeacon|new Image/)
+})
+
+test('car positions and car data are decoded from the deflated topics', async () => {
+  const deflate = (value) => deflateRawSync(Buffer.from(JSON.stringify(value))).toString('base64')
+  const position = await inflateTopic(deflate({
+    Position: [
+      { Timestamp: '2026-12-06T13:20:01.000Z', Entries: { 1: { Status: 'OnTrack', X: 100, Y: 200, Z: 5 }, 44: { X: 0, Y: 0, Z: 0 } } },
+      { Timestamp: '2026-12-06T13:20:00.000Z', Entries: { 1: { X: 90, Y: 180 } } }
+    ]
+  }))
+  expect(positionSamples(position)).toEqual([
+    { t: Date.parse('2026-12-06T13:20:00.000Z'), cars: { 1: [90, 180] } },
+    { t: Date.parse('2026-12-06T13:20:01.000Z'), cars: { 1: [100, 200] } }
+  ])
+  const carData = await inflateTopic(deflate({
+    Entries: [
+      { Utc: '2026-12-06T13:20:00.5Z', Cars: { 1: { Channels: { 0: 11000, 2: 301, 3: 8, 4: 100, 5: 0, 45: 0 } } } },
+      { Utc: '2026-12-06T13:20:00.2Z', Cars: { 1: { Channels: { 0: 9000, 2: 250, 3: 7, 4: 60, 5: 0 } } } }
+    ]
+  }))
+  expect(latestCarData(carData)[1]).toEqual({ t: Date.parse('2026-12-06T13:20:00.5Z'), rpm: 11000, speed: 301, gear: 8, throttle: 100, brake: 0 })
+})
+
+test('positions are played a little behind, between the two samples either side', () => {
+  const buffer = createPositionBuffer()
+  const t0 = Date.parse('2026-12-06T13:20:00Z')
+  // The batch with samples up to t0 + 1000 arrives at this browser's 50_000.
+  buffer.add([{ t: t0, cars: { 1: [0, 0] } }, { t: t0 + 1000, cars: { 1: [100, 0] } }], 50_000)
+  expect(buffer.at(50_000 + 1000)).toEqual({ 1: [50, 0] })
+  expect(buffer.at(50_000 + 60_000)).toBeNull()
+})
+
+test('a token Formula 1 refuses (the socket closes before it opens) is reported, and not retried', () => {
+  const statuses = []
+  class RefusedSocket {
+    constructor(url) {
+      expect(url).toBe(`wss://livetiming.formula1.com/signalrcore?access_token=${encodeURIComponent(token)}`)
+      queueMicrotask(() => this.onclose?.())
+    }
+    close() {}
+  }
+  connectF1tv({ token, WebSocketImpl: RefusedSocket, onStatus: (status) => statuses.push(status), onPositions() {}, onCarData() {} })
+  return Promise.resolve().then(() => expect(statuses).toEqual(['connecting', 'rejected']))
+})

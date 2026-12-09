@@ -735,3 +735,124 @@
   color: var(--text-2);
   font-size: 0.8125rem;
 }
+
+/* ---------- F1 TV ---------- */
+
+.live-map-connect,
+.live-footer-button {
+  font-size: inherit;
+}
+
+/* The arrival note after the Connect bookmark: a plain confirmation, with a close button. */
+.live-freshness--ok-note {
+  background: var(--live-bg);
+  color: var(--text);
+}
+
+.live-freshness .icon-button {
+  margin: -6px -8px -6px auto;
+  flex: none;
+}
+
+.live-main > .live-freshness {
+  margin-bottom: 16px;
+}
+
+.car-data-unit {
+  color: var(--text-3);
+  font-size: 0.8125em;
+}
+
+/* Throttle: the figure, over a thin bar as long as the share. */
+.car-data-bar {
+  display: inline-grid;
+  gap: 3px;
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+
+.car-data-bar::after {
+  content: "";
+  height: 3px;
+  width: var(--share);
+  border-radius: 2px;
+  background: var(--text-2);
+}
+
+.car-data-brake {
+  color: var(--text-3);
+}
+
+.car-data-brake.is-on {
+  color: var(--accent-text);
+  font-weight: 650;
+}
+
+.f1tv-body .button {
+  justify-self: start;
+}
+
+.f1tv-steps {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 0;
+  padding-left: 1.25em;
+  color: var(--text-2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.f1tv-steps li::marker {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.f1tv-bookmarklet {
+  display: flex;
+  width: fit-content;
+  margin: 8px 0 0;
+  cursor: grab;
+}
+
+.f1tv-more summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.f1tv-more[open] summary {
+  margin-bottom: 8px;
+}
+
+.f1tv-paste {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.f1tv-paste-label {
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.f1tv-paste-input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.f1tv-paste-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.f1tv-error {
+  margin: 0;
+  color: var(--accent-text);
+  font-size: 0.8125rem;
+}

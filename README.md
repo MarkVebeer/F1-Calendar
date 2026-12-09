@@ -45,6 +45,7 @@ The website, API, background jobs and Discord bot all run in a single [Bun](http
 - During every practice, qualifying, sprint and race, a **Live** page shows the timing tower as it happens: position, gap, interval, last and best laps, the tyre on each car and how many laps it has done, pit stops and places gained.
 - A tyre strategy chart with every car's stints (compound, new or used set, laps on it) and a list of pit stops with the tyres before and after.
 - A track map with estimated car positions, clearly labelled as estimates (see below).
+- With the visitor's own F1 TV connected in their browser: real car positions on the map, and each car's speed, gear, throttle, brake and RPM.
 - The session's flag (green, yellow, Safety Car, VSC, red), the lap count or the session clock, the weather, and race control messages.
 - The server keeps one connection to Formula 1's public live timing feed and passes changes on to every visitor, so the number of visitors does not change what is asked of F1. It only connects from 15 minutes before a session until it is over.
 - Only the data anyone can read without an account is used. Car positions and telemetry need an F1 TV subscription, and this server never uses one.
@@ -334,6 +335,19 @@ The circuit paths are in `server/live/tracks.json`: for each circuit, where one 
 ```bash
 bun scripts/live-tracks.js --missing
 ```
+
+### F1 TV, in the visitor's own browser
+
+Car positions and car data need an F1 TV subscription. The server never has one and never passes such data on; each visitor can connect their own, and it stays in their browser:
+
+1. The F1 TV sheet on the Live page offers a bookmark ("Connect F1 TV") to drag to the bookmarks bar.
+2. The visitor signs in to F1 TV on formula1.com and clicks the bookmark there. It reads their sign-in token from the `login-session` cookie and opens `/live#f1tv=<token>`. The part after the `#` is never sent to a server.
+3. Before the app renders, the page takes the token out of the address and keeps it in `localStorage`.
+4. While a session is shown, the page connects from the browser to Formula 1's live timing with that token and subscribes to `Position.z` and `CarData.z` only. Positions are played 1.5 seconds behind so they move smoothly.
+
+No password is ever asked for. Without bookmarks (on a phone, say), the sheet accepts the cookie's value pasted in. Disconnecting removes the token from the browser. The code is in `client/src/f1tv.js` (token) and `client/src/f1tvFeed.js` (connection).
+
+Whether Formula 1 accepts the token from a browser this way (as `access_token` on the WebSocket address) is checked by connecting, not known in advance. If it does not, the page says so and keeps showing the estimated map.
 
 If updates stop coming, the page says so: an amber note when the timing data is more than 30 seconds old, and a red one, with the last data dimmed and its time shown, when the connection to the site or the server's connection to F1 is lost. It reconnects by itself.
 

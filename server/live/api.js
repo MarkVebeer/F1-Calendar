@@ -35,7 +35,7 @@ function liveRouter({ getService }) {
     }
     // Paths change only with a new release.
     res.set('Cache-Control', 'public, max-age=86400');
-    res.json({ name: track.name, lapMs: track.lapMs, stepMs: track.stepMs, sectors: track.sectors, points: track.points });
+    res.json({ name: track.name, lapMs: track.lapMs, stepMs: track.stepMs, sectors: track.sectors, rotation: track.rotation ?? 0, points: track.points });
   });
 
   router.get('/live/stream', (req, res) => {

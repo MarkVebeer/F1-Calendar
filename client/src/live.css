@@ -341,7 +341,7 @@
   background: var(--surface-2);
 }
 
-/* Each set as a bar along the laps, with a 2px gap where the car stopped. */
+/* Each set as a bar along the laps, 2px short of its full width: the gap marks where the car stopped. */
 .stint-bar {
   position: absolute;
   top: 0;
@@ -349,7 +349,6 @@
   display: grid;
   place-items: center;
   min-width: 3px;
-  border-right: 2px solid var(--surface);
   border-radius: 4px;
   background: var(--tyre);
   overflow: hidden;

@@ -297,7 +297,7 @@ function Strategy({ view }) {
                     <span
                       key={index}
                       className={`stint-bar tyre--${known?.key || 'unknown'}${stint.fresh ? '' : ' stint-bar--used'}`}
-                      style={{ left: at(stint.fromLap - 1), width: at(stint.laps) }}
+                      style={{ left: at(stint.fromLap - 1), width: `calc(${at(stint.laps)} - 2px)` }}
                       title={`${car.code} · ${stintText(stint)}`}
                     >
                       {stint.laps / total >= 0.06 && <span className="stint-letter">{known?.letter || '?'}</span>}

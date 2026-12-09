@@ -41,6 +41,12 @@ The website, API, background jobs and Discord bot all run in a single [Bun](http
 - During a weekend the latest classification appears within about half an hour of a session. A provisional order from live timing fills in until the official race, sprint or qualifying result is published.
 - A finished weekend in the calendar links straight to its results.
 
+**Live timing**
+- During every practice, qualifying, sprint and race, a **Live** page shows the timing tower as it happens: position, gap, interval, last and best laps, the tyre on each car and how many laps it has done, pit stops and places gained.
+- The session's flag (green, yellow, Safety Car, VSC, red), the lap count or the session clock, the weather, and race control messages.
+- The server keeps one connection to Formula 1's public live timing feed and passes changes on to every visitor, so the number of visitors does not change what is asked of F1. It only connects from 15 minutes before a session until it is over.
+- Only the data anyone can read without an account is used. Car positions and telemetry need an F1 TV subscription, and this server never uses one.
+
 **Tracks**
 - Draws every circuit as its own SVG and PNG, served from the app itself.
 - Picks up new circuits automatically. If an external source goes away, existing tracks keep working.
@@ -68,6 +74,8 @@ OpenStreetMap ────┘
 
 Jolpica API ──┬── every 15 min ──▶ classifications + standings ──▶ SQLite ──▶ /api/results, /api/standings
 OpenF1 API ───┘
+
+F1 live timing ── during sessions ──▶ one feed connection ──▶ memory ──▶ /api/live, /api/live/stream (to every visitor)
 ```
 
 | Job | When | What it does |
@@ -76,6 +84,7 @@ OpenF1 API ───┘
 | Track sync | Startup and daily at 04:15 server time | Refreshes the circuit list and generates new or changed drawings |
 | Notifications | Every minute | Sends due session reminders and weather forecasts |
 | Results sync | Startup and every 15 minutes | Downloads classifications and standings that are due, within a small request budget per run |
+| Live timing | Checks the calendar every 30 seconds | From 15 minutes before a session to 30 minutes after it (longer if the session overruns), keeps one connection to F1's live timing feed and records it under `data/live/` |
 
 Requests are only ever served from local data. External sources are used by the background jobs, and when one fails the app keeps its last good copy.
 
@@ -151,6 +160,10 @@ You rarely need these. On Pelican they go in a `.env` file.
 | `JOLPICA_BASE_URL` | `https://api.jolpi.ca/ergast/f1` | Season schedules, results and standings |
 | `OPENF1_BASE_URL` | `https://api.openf1.org/v1` | Practice and sprint qualifying classifications, team colours, and the provisional order before an official result |
 | `TRACK_GEOJSON_URL` | bacinger/f1-circuits on GitHub | Track geometry source |
+| `LIVE_TIMING` | `true` | `false` turns off live timing; the Live page then always says nothing is live |
+| `LIVE_RECORD` | `true` | `false` stops keeping each session's raw feed in `data/live/` (the 40 newest are kept) |
+| `LIVE_REPLAY` | | Development only: plays a recording from `data/live/` as if it were live |
+| `LIVE_REPLAY_SPEED` | `1` | Development only: how many times faster the recording plays |
 
 ## Deploy on Pelican Panel
 
@@ -304,6 +317,12 @@ The home page shows the current or next weekend at the top, followed by the list
 
 Open **Results** in the header, or `/results`. The page starts with the latest weekend and its podium; **Full results** and the session shortcuts open the whole classification. Below it are the season's other weekends. The season menu goes back to 2023, and **Standings** shows the drivers' and teams' championship after any round. In the calendar, a finished weekend has a **Results and points** link.
 
+### Live
+
+Open **Live** in the header, or `/live`. While a session is on it shows the timing tower, the flag, the lap count or clock, the weather and race control, updated as they change. Between sessions it says so, with the next session and a countdown once its time is known.
+
+The page is usually a little ahead of the TV picture, so it can show an overtake before you see it.
+
 ### Admin panel
 
 Open `/admin` on your site, for example `https://f1.example.com/admin`. There is no link to it on the page.
@@ -393,6 +412,8 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 | `GET /results/:season` | Public | The same for one season |
 | `GET /results/:season/:weekend` | Public | Every session of one weekend with its classification. `:weekend` is the round number or the weekend key, for example `yas_marina` |
 | `GET /standings/:season?round=N` | Public | Drivers' and teams' standings after a round, the latest by default |
+| `GET /live` | Public | The live session as it stands: status (`idle`, `connecting`, `waiting`, `live`, `unavailable`), the scheduled and next sessions, and the timing view |
+| `GET /live/stream` | Public | Server-Sent Events: a `snapshot` event, then `patch` events with what changed |
 | `POST /admin/login`, `POST /admin/logout`, `GET /admin/me` | Admin session | Admin sign-in and status |
 | `POST /admin/change-password` | Admin | Change the password |
 | `PUT /admin/site-settings` | Admin | Update list settings |
@@ -409,8 +430,9 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 
 ```text
 client/                 React frontend (Vite)
-  src/App.jsx           pages: calendar, results, Discord dashboard and admin panel
+  src/App.jsx           pages: calendar, results, live timing, Discord dashboard and admin panel
   src/Results.jsx       results and standings page
+  src/Live.jsx          live timing page
   src/weekends.js       weekend timeline and season grouping
 deploy/                 zero-downtime deploy supervisor
 pelican/                Pelican egg
@@ -431,6 +453,7 @@ server/
   meteoblueService.js   meteoblue client
   tracks/               circuit list and drawing generation
   results/              results and standings: sources, sync job, storage and API
+  live/                 live timing: feed client, session state, the service and its API
   data/seed/            committed circuits and drawings
   data/overrides/       optional manual track lines
 startprod.js            production entry point
@@ -472,6 +495,7 @@ startprod.js            production entry point
 - Track geometry from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT licence, included at [`server/data/seed/f1-circuits.LICENSE.md`](server/data/seed/f1-circuits.LICENSE.md).
 - Fallback track geometry from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, ODbL. The site shows this credit whenever such a track is in use.
 - Weather data from [meteoblue](https://www.meteoblue.com).
+- Live timing from Formula 1's public live timing feed.
 
 This project's own code is released under the [MIT License](LICENSE). The third-party data above stays under its own terms.
 

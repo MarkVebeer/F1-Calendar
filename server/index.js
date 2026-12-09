@@ -15,6 +15,8 @@ const discord = require('./discordService');
 const { startDiscordPresence } = require('./discordPresence');
 const { refreshResults, refreshTracks, refreshWeather, startScheduler } = require('./scheduler');
 const { resultsRouter } = require('./results/api');
+const { liveRouter } = require('./live/api');
+const { liveEnabled, liveService } = require('./live');
 const { findTrackFile, loadRegistry } = require('./tracks/registry');
 const { syncCalendar, getSyncStatus } = require('./icsParser');
 const { runDiscordNotifications } = require('./discordWorker');
@@ -1035,6 +1037,11 @@ app.post('/api/admin/weather-debug', requireAdmin, async (req, res) => {
 // Session results and championship standings (server/results), read from the local database.
 app.use('/api', resultsRouter());
 
+// Live timing (server/live): served from the service this process runs once it has the background jobs.
+let liveRunning = null;
+const live = liveRouter({ getService: () => liveRunning });
+app.use('/api', live);
+
 if (IS_PRODUCTION && fs.existsSync(CLIENT_DIST_PATH)) {
   app.use(express.static(CLIENT_DIST_PATH));
   // Every page (/, /results, /discord, /admin) is the same app; it picks the page from the path.
@@ -1092,6 +1099,11 @@ async function startJobs() {
 
   startDiscordPresence();
   console.log('Discord presence started');
+
+  if (liveEnabled()) {
+    liveRunning = liveService();
+    liveRunning.start().catch((error) => console.error('Live timing failed to start:', error.message || error));
+  }
 }
 
 async function startServer() {
@@ -1113,6 +1125,9 @@ async function startServer() {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`${signal} received, shutting down gracefully...`);
+    // Open live streams would hold close() open; the pages reconnect to the next release.
+    liveRunning?.stop();
+    live.closeStreams();
     server.close(() => {
       console.log('HTTP server closed');
       process.exit(0);

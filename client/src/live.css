@@ -1,0 +1,381 @@
+/* The Live page (Live.jsx). It builds on calendar.css and results.css: the same tokens, cards, chips, state
+   panels and the timing table. New here: the session heading with the flag and the running figure, the tyre
+   badge, the timing colours of lap times (purple overall best, green personal best) and race control. */
+
+.live {
+  --overall: #b87cff;
+  --pit: var(--soon);
+}
+
+:root[data-theme="light"] .live {
+  --overall: #7a2fd0;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .live {
+    --overall: #7a2fd0;
+  }
+}
+
+.live-layout {
+  display: grid;
+  gap: 16px;
+  padding-top: 4px;
+}
+
+/* ---------- session heading ---------- */
+
+.live-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "main progress"
+    "weather weather";
+  gap: 14px 16px;
+  padding: 20px;
+  background: var(--surface);
+  border-radius: var(--radius-card);
+}
+
+.live-head-main {
+  grid-area: main;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.live-meeting {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.live-title {
+  font-size: 1.375rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.live-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.live-chip--live {
+  background: var(--live-bg);
+  color: var(--live);
+}
+
+.live-chip--red,
+.live-flag--red {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.live-chip--done,
+.live-chip--waiting,
+.live-flag--clear {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.live-flag--caution {
+  background: var(--soon-bg);
+  color: var(--soon);
+}
+
+.live-progress {
+  grid-area: progress;
+  display: grid;
+  justify-items: end;
+  align-content: start;
+  gap: 2px;
+  text-align: right;
+}
+
+.live-progress-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.live-progress-value {
+  font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.live-weather {
+  grid-area: weather;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.live-rain {
+  font-weight: 700;
+  color: var(--focus);
+}
+
+/* ---------- sections ---------- */
+
+.live-section {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  background: var(--surface);
+  border-radius: var(--radius-card);
+}
+
+.live-section-title {
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+/* ---------- timing table ---------- */
+
+.live-table {
+  font-variant-numeric: tabular-nums;
+}
+
+.live-table .t-tyre {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.live-first {
+  display: none;
+}
+
+.car-state {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-2);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+.car-state--pit,
+.car-state--pitout {
+  background: var(--soon-bg);
+  color: var(--soon);
+}
+
+.timing-table tr.is-out .tyre,
+.timing-table tr.is-out .t-figure {
+  opacity: 0.6;
+}
+
+.lap--overall {
+  font-weight: 700;
+  color: var(--overall);
+}
+
+.lap--personal {
+  font-weight: 700;
+  color: var(--live);
+}
+
+/* ---------- tyres ---------- */
+
+.tyre {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The compound in its own colour, as a ring with the letter, the way timing screens show it. */
+.tyre-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2.5px solid var(--tyre, var(--text-3));
+  border-radius: 50%;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+}
+
+.tyre--soft { --tyre: #e8352f; }
+.tyre--medium { --tyre: #f2c230; }
+.tyre--hard { --tyre: #d9dce1; }
+.tyre--intermediate { --tyre: #3fb34f; }
+.tyre--wet { --tyre: #2f7de1; }
+
+:root[data-theme="light"] .tyre--hard { --tyre: #9aa1ab; }
+:root[data-theme="light"] .tyre--medium { --tyre: #d9a400; }
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .tyre--hard { --tyre: #9aa1ab; }
+  :root:not([data-theme="dark"]) .tyre--medium { --tyre: #d9a400; }
+}
+
+.tyre-laps {
+  min-width: 1.5em;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.live-key {
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.live-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.live-key .tyre-badge {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+  font-size: 0.5625rem;
+}
+
+/* Wide: team, interval, best lap and places gained get columns; wider still, the last lap and pit stops. */
+.live-table .col-xwide {
+  display: none;
+}
+
+@container timing-board (min-width: 540px) {
+  .live-first {
+    display: inline;
+  }
+}
+
+@container timing-board (min-width: 760px) {
+  .live-table .col-xwide {
+    display: table-cell;
+  }
+}
+
+/* ---------- race control ---------- */
+
+.rc-list {
+  list-style: none;
+  display: grid;
+}
+
+.rc-item {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.rc-item + .rc-item {
+  border-top: 1px solid var(--line);
+}
+
+.rc-meta {
+  display: grid;
+  align-content: start;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rc-flag {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+  color: var(--text-2);
+  vertical-align: 1px;
+}
+
+.rc-flag--green,
+.rc-flag--clear {
+  background: var(--live-bg);
+  color: var(--live);
+}
+
+.rc-flag--yellow,
+.rc-flag--double-yellow,
+.rc-flag--blue {
+  background: var(--soon-bg);
+  color: var(--soon);
+}
+
+.rc-flag--red {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.live-more {
+  justify-self: start;
+}
+
+/* ---------- outside a session ---------- */
+
+.live-next-label {
+  margin-top: 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.cal .live-next .live-next-name {
+  color: var(--text);
+}
+
+.live-next .countdown {
+  margin-top: 6px;
+}
+
+.live-next-links {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+@media (max-width: 479px) {
+  .live-head,
+  .live-section {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-table tbody tr {
+    transition: background-color 400ms var(--ease-out);
+  }
+}

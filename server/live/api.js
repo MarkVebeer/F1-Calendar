@@ -1,0 +1,72 @@
+// The Live page's API. Both answers come from the live service in this process; nothing here calls out.
+//
+//   GET /api/live          the page as it stands: { status, scheduled, next, seq, updatedAt, error, view }
+//   GET /api/live/stream   Server-Sent Events: "snapshot" (the same as above) first and after any change of status,
+//                          then "patch" events with what changed ({ seq, updatedAt, ...fields, cars: { number: row } }).
+//                          A patch applies to the view of seq - 1; on a gap the page waits for a fresh snapshot.
+//
+// A process that does not run the background jobs (a new release during a deploy) has no service yet and
+// answers "starting"; the stream then retries until the release that runs it answers.
+
+const express = require('express');
+
+const HEARTBEAT_MS = 15 * 1000;
+const MAX_STREAMS = 5000;
+
+function liveRouter({ getService }) {
+  const router = express.Router();
+  const streams = new Set();
+
+  const notStarted = () => ({ status: 'starting', scheduled: null, next: null, seq: 0, updatedAt: null, error: null, view: null });
+
+  router.get('/live', (req, res) => {
+    const service = getService();
+    res.set('Cache-Control', 'no-store');
+    res.json(service ? service.snapshot() : notStarted());
+  });
+
+  router.get('/live/stream', (req, res) => {
+    const service = getService();
+    if (!service) {
+      // EventSource reconnects after `retry`; this release is about to take over or hand over.
+      res.status(503).set('Retry-After', '5').json({ error: 'Live timing is starting' });
+      return;
+    }
+    if (streams.size >= MAX_STREAMS) {
+      res.status(503).set('Retry-After', '30').json({ error: 'Too many live viewers right now' });
+      return;
+    }
+
+    // no-transform keeps compression() from buffering the stream; X-Accel-Buffering does the same for nginx.
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no'
+    });
+    const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    res.write('retry: 5000\n\n');
+    send('snapshot', service.snapshot());
+
+    const unsubscribe = service.subscribe(send);
+    const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
+    const stream = { end: () => res.end() };
+    streams.add(stream);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+      streams.delete(stream);
+    });
+  });
+
+  // Ends every open stream, so a shutting-down release can close; the pages reconnect to its successor.
+  router.closeStreams = () => {
+    for (const stream of streams) stream.end();
+    streams.clear();
+  };
+
+  return router;
+}
+
+module.exports = { liveRouter };

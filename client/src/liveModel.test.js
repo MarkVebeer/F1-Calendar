@@ -1,0 +1,48 @@
+import { expect, test } from 'bun:test'
+import { applyPatch, carState, clockRemainingMs, compound, formatClock, gapText, intervalText, progressLine } from './liveModel'
+
+const live = {
+  status: 'live',
+  seq: 4,
+  view: { track: { flag: 'green' }, order: ['1', '2'], cars: { 1: { number: '1', gap: null }, 2: { number: '2', gap: '+1.0' } } }
+}
+
+test('a patch that follows the view is merged in; a gap in the sequence is refused', () => {
+  const next = applyPatch(live, { seq: 5, updatedAt: 't', track: { flag: 'sc' }, cars: { 2: { number: '2', gap: '+0.4' } } })
+  expect(next.seq).toBe(5)
+  expect(next.view.track.flag).toBe('sc')
+  expect(next.view.cars['2'].gap).toBe('+0.4')
+  expect(next.view.cars['1']).toBe(live.view.cars['1'])
+  expect(applyPatch(live, { seq: 7 })).toBeNull()
+  expect(applyPatch({ seq: 0, view: null }, { seq: 1 })).toBeNull()
+})
+
+test('the session clock counts down from what the feed last said while it runs', () => {
+  const clock = { at: '2026-12-06T13:00:00Z', remainingMs: 60_000, running: true }
+  expect(clockRemainingMs(clock, Date.parse('2026-12-06T13:00:15Z'))).toBe(45_000)
+  expect(clockRemainingMs({ ...clock, running: false }, Date.parse('2026-12-06T13:00:15Z'))).toBe(60_000)
+  expect(clockRemainingMs(clock, Date.parse('2026-12-06T14:00:00Z'))).toBe(0)
+  expect(formatClock(3_725_000)).toBe('1:02:05')
+  expect(formatClock(65_000)).toBe('01:05')
+})
+
+test('gaps read as the timing tower writes them', () => {
+  expect(gapText({ gap: 'LAP 58' }, 1)).toBe('Leader')
+  expect(gapText({ gap: null }, 1)).toBe('Leader')
+  expect(gapText({ gap: '+8.790' }, 4)).toBe('+8.790')
+  expect(gapText({ gap: '1L' }, 18)).toBe('+1 lap')
+  expect(gapText({ gap: '2 L' }, 19)).toBe('+2 laps')
+  expect(intervalText({ interval: '+0.643' }, 3)).toBe('+0.643')
+  expect(intervalText({ interval: 'LAP 58' }, 1)).toBe('')
+})
+
+test('tyres, states and the heading figure', () => {
+  expect(compound({ compound: 'MEDIUM' })).toEqual({ key: 'medium', letter: 'M', name: 'Medium' })
+  expect(compound({ compound: 'UNKNOWN' })).toBeNull()
+  expect(carState({ retired: true, inPit: true }, 'race')).toEqual({ key: 'out', label: 'Out' })
+  expect(carState({ knockedOut: true }, 'race')).toBeNull()
+  expect(carState({ knockedOut: true }, 'qualifying').key).toBe('knocked')
+  expect(progressLine({ session: { kind: 'race' }, lap: { current: 12, total: 58 } }, 0)).toEqual({ label: 'Lap', value: '12 / 58' })
+  expect(progressLine({ session: { kind: 'qualifying' }, part: 2, clock: { remainingMs: 300_000, running: false } }, 0))
+    .toEqual({ label: 'Q2 · Remaining', value: '05:00' })
+})

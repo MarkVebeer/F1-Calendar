@@ -144,7 +144,7 @@ function parseRoute(hash) {
 
 // ---------- small components ----------
 
-function Countdown({ targetMs, onElapsed, label }) {
+export function Countdown({ targetMs, onElapsed, label }) {
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   useEffect(() => {

@@ -2,10 +2,11 @@ import { BellIcon, MoonIcon, SettingsIcon, SunIcon } from './icons'
 
 const PAGES = [
   ['calendar', '/', 'Calendar'],
-  ['results', '/results', 'Results']
+  ['results', '/results', 'Results'],
+  ['live', '/live', 'Live']
 ]
 
-// The public pages' header: the wordmark, the Calendar / Results switch, and the Discord, theme and settings
+// The public pages' header: the wordmark, the Calendar / Results / Live switch, and the Discord, theme and settings
 // actions. The switch sits under the wordmark row on phones and beside the wordmark from 720px.
 // The calendar's wordmark is its page heading; elsewhere the wordmark leads home and the page has its own.
 export default function SiteHeader({ page, resolvedTheme, onToggleTheme, onOpenSettings }) {

@@ -1,0 +1,407 @@
+import { useEffect, useRef, useState } from 'react'
+import './calendar.css'
+import './results.css'
+import './live.css'
+import BuildInfo from './BuildInfo'
+import Sheet from './Sheet'
+import SiteHeader from './SiteHeader'
+import SettingsSheet from './SettingsSheet'
+import { Countdown } from './Calendar'
+import { ChangeMark, TeamDot } from './ResultsTables'
+import { useTheme } from './theme'
+import { useTimeZone } from './timezone'
+import { formatDay, formatTime, timeZoneLabel } from './format'
+import { applyPatch, carState, compound, gapText, intervalText, lapTone, progressLine, trackTone } from './liveModel'
+
+// The Live page: the timing tower of the session that is on, from the server's own copy of F1's live timing
+// (server/live). The page loads the state as it stands, then follows the server's stream of changes. Outside a
+// session it says what comes next. Nothing here talks to F1 directly.
+
+const RACE_CONTROL_SHOWN = 6
+const RETRY_MS = 5000
+
+// ---------- data ----------
+
+// { live, connection } with live as GET /api/live answers it, kept current by /api/live/stream.
+// connection: 'loading', 'open', 'reconnecting' or 'failed' (the first load did not answer).
+// The stream is closed while the tab is hidden and opened again, from a fresh snapshot, when it is shown.
+function useLive() {
+  const [live, setLive] = useState(null)
+  const liveRef = useRef(null)
+  const [connection, setConnection] = useState('loading')
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let source = null
+    let retryTimer = null
+    let stopped = false
+    const store = (value) => {
+      liveRef.current = value
+      setLive(value)
+    }
+
+    const open = () => {
+      if (source || stopped) return
+      source = new EventSource('/api/live/stream')
+      source.addEventListener('snapshot', (event) => {
+        store(JSON.parse(event.data))
+        setConnection('open')
+      })
+      source.addEventListener('patch', (event) => {
+        const next = applyPatch(liveRef.current, JSON.parse(event.data))
+        if (next) {
+          store(next)
+        } else {
+          // A missed change: start over from a fresh snapshot.
+          close()
+          open()
+        }
+      })
+      // EventSource reconnects by itself after a dropped stream, but gives up on an error answer (a release
+      // starting up answers 503), so that case is retried here. Meanwhile the page keeps the last state.
+      source.onerror = () => {
+        setConnection((current) => (current === 'loading' ? 'failed' : 'reconnecting'))
+        if (source?.readyState === EventSource.CLOSED) {
+          source = null
+          retryTimer = setTimeout(open, RETRY_MS)
+        }
+      }
+    }
+    const close = () => {
+      clearTimeout(retryTimer)
+      source?.close()
+      source = null
+    }
+    const onVisibility = () => (document.hidden ? close() : open())
+
+    open()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stopped = true
+      close()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [attempt])
+
+  return { live, connection, retry: () => { setConnection('loading'); setAttempt((value) => value + 1) } }
+}
+
+function useNow(intervalMs) {
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  useEffect(() => {
+    if (!intervalMs) return undefined
+    const timer = setInterval(() => setNowMs(Date.now()), intervalMs)
+    return () => clearInterval(timer)
+  }, [intervalMs])
+  return nowMs
+}
+
+// ---------- pieces ----------
+
+function StatePanel({ title, children, action }) {
+  return (
+    <div className="state-panel" role={action ? 'alert' : undefined}>
+      <h2>{title}</h2>
+      {children}
+      {action}
+    </div>
+  )
+}
+
+const STATUS_CHIPS = {
+  running: ['live', 'Live'],
+  suspended: ['red', 'Suspended'],
+  finished: ['done', 'Finished'],
+  waiting: ['waiting', 'Not started']
+}
+
+function SessionHeader({ view, nowMs, connection }) {
+  const progress = progressLine(view, nowMs)
+  const [chipTone, chipLabel] = STATUS_CHIPS[view.status] || ['waiting', 'Waiting']
+  const tone = trackTone(view.track)
+  const weather = view.weather
+  return (
+    <section className="live-head" aria-labelledby="live-title">
+      <div className="live-head-main">
+        <p className="live-meeting">{view.session?.meeting}</p>
+        <h2 id="live-title" className="live-title">{view.session?.name || 'Session'}</h2>
+        <div className="live-chips">
+          <span className={`chip live-chip live-chip--${chipTone}`}>
+            {chipTone === 'live' && <span className="live-dot" aria-hidden="true" />}
+            {chipLabel}
+          </span>
+          {view.track && view.status !== 'finished' && (
+            <span className={`chip live-chip live-flag--${tone}`}>{view.track.label}</span>
+          )}
+          {connection === 'reconnecting' && <span className="chip chip--tbc">Reconnecting…</span>}
+        </div>
+      </div>
+      {progress && (
+        <div className="live-progress">
+          <span className="live-progress-label">{progress.label}</span>
+          <span className="live-progress-value">{progress.value}</span>
+        </div>
+      )}
+      {weather && (
+        <p className="live-weather">
+          {weather.airC !== null && <span>Air {weather.airC.toFixed(1)}°C</span>}
+          {weather.trackC !== null && <span>Track {weather.trackC.toFixed(1)}°C</span>}
+          {weather.humidity !== null && <span>Humidity {Math.round(weather.humidity)}%</span>}
+          {weather.windMs !== null && <span>Wind {weather.windMs.toFixed(1)} m/s</span>}
+          <span className={weather.rain ? 'live-rain' : undefined}>{weather.rain ? 'Rain' : 'Dry'}</span>
+        </p>
+      )}
+    </section>
+  )
+}
+
+function Tyre({ tyre }) {
+  const known = compound(tyre)
+  if (!known) return <span className="t-none">–</span>
+  const laps = tyre.laps ?? null
+  const description = `${known.name} tyre${laps !== null ? `, ${laps} ${laps === 1 ? 'lap' : 'laps'} old` : ''}${tyre.fresh ? ', new set' : ', used set'}`
+  return (
+    <span className="tyre" title={description}>
+      <span className={`tyre-badge tyre--${known.key}`} aria-hidden="true">{known.letter}</span>
+      {laps !== null && <span className="tyre-laps" aria-hidden="true">{laps}</span>}
+      <span className="sr-only">{description}</span>
+    </span>
+  )
+}
+
+function Lap({ lap }) {
+  if (!lap?.value) return null
+  const tone = lapTone(lap)
+  return (
+    <span className={tone ? `lap lap--${tone}` : 'lap'}>
+      {lap.value}
+      {tone && <span className="sr-only">{tone === 'overall' ? ', fastest of the session' : ', personal best'}</span>}
+    </span>
+  )
+}
+
+function CarRow({ car, index, kind }) {
+  const position = car.position ?? index + 1
+  const state = carState(car, kind)
+  const change = kind === 'race' && car.grid > 0 && car.position ? car.grid - car.position : null
+  const out = state?.key === 'out' || state?.key === 'knocked' || state?.key === 'stopped'
+  return (
+    <tr className={out ? 'is-out' : undefined}>
+      <td className="t-pos">{position}</td>
+      <th scope="row" className="t-name">
+        <span className="name-cell">
+          <TeamDot team={{ colour: car.colour }} />
+          <span className="name-text">
+            <span className="name-main">
+              <span className="live-first">{car.first} </span>{car.last || car.code}
+              {state && <span className={`car-state car-state--${state.key}`}>{state.label}</span>}
+            </span>
+            <span className="name-sub">{car.team}</span>
+          </span>
+        </span>
+      </th>
+      <td className="t-text col-wide live-team">{car.team}</td>
+      <td className="t-tyre"><Tyre tyre={car.tyre} /></td>
+      <td className="t-num col-wide">
+        {kind === 'race' && change !== null && change !== 0 ? <ChangeMark change={change} /> : null}
+      </td>
+      <td className="t-figure">{out ? '' : gapText(car, position)}</td>
+      <td className="t-num col-wide">{out ? '' : intervalText(car, position)}</td>
+      <td className="t-num col-xwide"><Lap lap={car.lastLap} /></td>
+      <td className="t-num col-wide">{car.bestLap || ''}</td>
+      <td className="t-num col-xwide">{car.pits ?? ''}</td>
+    </tr>
+  )
+}
+
+function TimingTower({ view }) {
+  const kind = view.session?.kind || 'practice'
+  const cars = view.order.map((number) => view.cars[number]).filter(Boolean)
+  return (
+    <section className="live-section" aria-labelledby="live-timing-title">
+      <h2 id="live-timing-title" className="live-section-title">Timing</h2>
+      <div className="timing-board live-board">
+        <table className="timing-table live-table">
+          <thead>
+            <tr>
+              <th scope="col" className="t-pos"><abbr title="Position">Pos</abbr></th>
+              <th scope="col">Driver</th>
+              <th scope="col" className="col-wide">Team</th>
+              <th scope="col">Tyre</th>
+              <th scope="col" className="t-num col-wide">{kind === 'race' ? <abbr title="Places gained or lost since the start">+/−</abbr> : ''}</th>
+              <th scope="col" className="t-figure">{kind === 'race' ? 'Gap' : <abbr title="Gap to the fastest lap">Gap</abbr>}</th>
+              <th scope="col" className="t-num col-wide"><abbr title="Gap to the car ahead">Int</abbr></th>
+              <th scope="col" className="t-num col-xwide">Last lap</th>
+              <th scope="col" className="t-num col-wide">Best</th>
+              <th scope="col" className="t-num col-xwide">Pits</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cars.map((car, index) => <CarRow key={car.number} car={car} index={index} kind={kind} />)}
+          </tbody>
+        </table>
+      </div>
+      <p className="timing-key live-key">
+        <span><span className="lap lap--overall">Purple</span> fastest of the session</span>
+        <span><span className="lap lap--personal">Green</span> personal best</span>
+        <span><span className="tyre-badge tyre--soft" aria-hidden="true">S</span><span className="tyre-badge tyre--medium" aria-hidden="true">M</span><span className="tyre-badge tyre--hard" aria-hidden="true">H</span> tyre and laps on it</span>
+      </p>
+    </section>
+  )
+}
+
+function RaceControl({ messages, timeZone }) {
+  const [all, setAll] = useState(false)
+  if (!messages?.length) return null
+  const shown = all ? messages : messages.slice(0, RACE_CONTROL_SHOWN)
+  return (
+    <section className="live-section" aria-labelledby="live-rc-title">
+      <h2 id="live-rc-title" className="live-section-title">Race control</h2>
+      <ol className="rc-list">
+        {shown.map((message, index) => (
+          <li key={`${message.at}-${index}`} className="rc-item">
+            <span className="rc-meta">
+              {message.at && <time dateTime={message.at}>{formatTime(message.at, timeZone)}</time>}
+              {message.lap ? <span>Lap {message.lap}</span> : null}
+            </span>
+            <span className="rc-text">
+              {message.flag && <span className={`rc-flag rc-flag--${message.flag.toLowerCase().replace(/[^a-z]+/g, '-')}`}>{message.flag.toLowerCase()}</span>}
+              {message.text}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {messages.length > RACE_CONTROL_SHOWN && (
+        <button type="button" className="button button--small live-more" onClick={() => setAll((value) => !value)}>
+          {all ? 'Show fewer' : `Show all ${messages.length}`}
+        </button>
+      )}
+    </section>
+  )
+}
+
+function NextSession({ session, timeZone, title, children }) {
+  return (
+    <div className="state-panel live-next">
+      <h2>{title}</h2>
+      {children}
+      {session && (
+        <>
+          <p className="live-next-name">
+            <strong>{session.meeting}</strong> · {session.name}
+          </p>
+          <p>
+            {formatDay(session.startsAt, timeZone)} at {formatTime(session.startsAt, timeZone)} {timeZoneLabel(timeZone, session.startsAt)}
+          </p>
+          {Date.parse(session.startsAt) > Date.now() && <Countdown targetMs={Date.parse(session.startsAt)} label={`${session.name} starts in`} />}
+        </>
+      )}
+      <p className="live-next-links">
+        <a href="/" data-nav>Calendar</a>
+        <a href="/results" data-nav>Latest results</a>
+      </p>
+    </div>
+  )
+}
+
+// ---------- page ----------
+
+export default function Live() {
+  const { preference, resolved, setPreference } = useTheme()
+  const [timeZone, changeTimeZone] = useTimeZone()
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const { live, connection, retry } = useLive()
+  const view = live?.status === 'live' ? live.view : null
+  // The clock ticks every second while it runs; otherwise the page only changes when the server says so.
+  const nowMs = useNow(view?.clock?.running ? 1000 : 0)
+
+  useEffect(() => {
+    document.body.classList.add('cal-body')
+    return () => document.body.classList.remove('cal-body')
+  }, [])
+
+  const status = live?.status
+  return (
+    <div className="cal live">
+      <a className="skip-link" href="#live-main">Skip to live timing</a>
+      <SiteHeader
+        page="live"
+        resolvedTheme={resolved}
+        onToggleTheme={() => setPreference(resolved === 'dark' ? 'light' : 'dark')}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      <main id="live-main" className="cal-main live-main" aria-busy={!live && connection === 'loading'}>
+        <h1 className="sr-only">Live timing</h1>
+
+        {!live && connection === 'loading' && (
+          <div className="skeleton" aria-hidden="true">
+            <div className="skeleton-card" />
+            <div className="skeleton-row" />
+            <div className="skeleton-row" />
+          </div>
+        )}
+
+        {!live && connection === 'failed' && (
+          <StatePanel title="Live timing could not load" action={<button type="button" className="button" onClick={retry}>Try again</button>}>
+            <p>The server did not answer. Check your connection and try again.</p>
+          </StatePanel>
+        )}
+
+        {status === 'idle' && (
+          <NextSession session={live.next} timeZone={timeZone} title="No session is live right now">
+            <p>Live timing appears here a few minutes before each practice, qualifying, sprint and race.</p>
+            {live.next && <p className="live-next-label">Next up</p>}
+          </NextSession>
+        )}
+
+        {(status === 'starting' || status === 'connecting') && (
+          <StatePanel title="Connecting to live timing">
+            <p>{live.scheduled ? `${live.scheduled.meeting} · ${live.scheduled.name}` : 'One moment.'}</p>
+          </StatePanel>
+        )}
+
+        {status === 'unavailable' && (
+          <StatePanel title="Live timing is not available">
+            <p>{live.error || 'The live timing feed is not answering.'} {live.scheduled ? `${live.scheduled.name} is still on the calendar.` : ''}</p>
+          </StatePanel>
+        )}
+
+        {status === 'waiting' && (
+          <NextSession session={live.scheduled} timeZone={timeZone} title="Waiting for the session">
+            <p>Timing appears here as soon as the feed switches to this session.</p>
+          </NextSession>
+        )}
+
+        {view && (
+          <div className="live-layout">
+            <SessionHeader view={view} nowMs={nowMs} connection={connection} />
+            <TimingTower view={view} />
+            <RaceControl messages={view.raceControl} timeZone={timeZone} />
+          </div>
+        )}
+      </main>
+
+      <footer className="cal-footer">
+        <p>
+          Live timing from Formula 1&rsquo;s public timing feed, usually a little ahead of the TV picture.
+          {live?.updatedAt ? ` Last update ${formatTime(live.updatedAt, timeZone)} ${timeZoneLabel(timeZone, live.updatedAt)}.` : ''}
+        </p>
+        <p>F1 Calendar is an unofficial fan site and is not associated with Formula 1.</p>
+        <BuildInfo timeZone={timeZone} />
+      </footer>
+
+      <Sheet open={settingsOpen} onClose={() => setSettingsOpen(false)} labelledBy="settings-title" className="sheet--settings">
+        {settingsOpen && (
+          <SettingsSheet
+            theme={preference}
+            onThemeChange={setPreference}
+            timeZone={timeZone}
+            onTimeZoneChange={changeTimeZone}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+      </Sheet>
+    </div>
+  )
+}

@@ -47,6 +47,7 @@ The website, API, background jobs and Discord bot all run in a single [Bun](http
 - A track map with estimated car positions, clearly labelled as estimates (see below).
 - With the visitor's own F1 TV connected in their browser: real car positions on the map, and each car's speed, gear, throttle, brake and RPM.
 - The session's flag (green, yellow, Safety Car, VSC, red), the lap count or the session clock, the weather, and race control messages.
+- A TV delay slider (up to 2 minutes, kept in the browser): the timing runs ahead of the TV picture, so the whole page (timing, clock, map, F1 TV data) can be played that far behind to give nothing away early. The server keeps the last two minutes of changes, so a delayed page starts at once.
 - The server keeps one connection to Formula 1's public live timing feed and passes changes on to every visitor, so the number of visitors does not change what is asked of F1. It only connects from 15 minutes before a session until it is over.
 - Only the data anyone can read without an account is used. Car positions and telemetry need an F1 TV subscription, and this server never uses one.
 
@@ -442,7 +443,7 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 | `GET /standings/:season?round=N` | Public | Drivers' and teams' standings after a round, the latest by default |
 | `GET /live` | Public | The live session as it stands: status (`idle`, `connecting`, `waiting`, `live`, `unavailable`), the scheduled and next sessions, and the timing view |
 | `GET /live/track/:key` | Public | A circuit's path for the estimated map, by Formula 1's circuit key; 404 when there is none |
-| `GET /live/stream` | Public | Server-Sent Events: a `snapshot` event, then `patch` events with what changed, and a `health` event every 5 seconds (feed connected, last feed message) |
+| `GET /live/stream` | Public | Server-Sent Events: a `snapshot` event, then `patch` events with what changed, and a `health` event every 5 seconds (feed connected, last feed message). With `?delay=<seconds>` (up to 120) it starts from the page as it was that long ago and sends every change since; each event carries `at`, the server time it happened |
 | `POST /admin/login`, `POST /admin/logout`, `GET /admin/me` | Admin session | Admin sign-in and status |
 | `POST /admin/change-password` | Admin | Change the password |
 | `PUT /admin/site-settings` | Admin | Update list settings |

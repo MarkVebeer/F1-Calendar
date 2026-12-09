@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { applyPatch, estimatedProgress, rotatePoint, fitPath, lapAhead, pathPoint, carState, clockRemainingMs, compound, formatAge, formatClock, gapText, intervalText, liveFreshness, pitStops, progressLine, stintText, strategyLaps } from './liveModel'
+import { applyPatch, playQueue, estimatedProgress, rotatePoint, fitPath, lapAhead, pathPoint, carState, clockRemainingMs, compound, formatAge, formatClock, gapText, intervalText, liveFreshness, pitStops, progressLine, stintText, strategyLaps } from './liveModel'
 
 const live = {
   status: 'live',
@@ -106,4 +106,24 @@ test('estimated map: a car moves on from its last timing point at its pace, but 
   expect(rotatePoint([10, 0], 90).map((value) => Math.round(value))).toEqual([0, 10])
   // North up: the path's top edge (largest y) is drawn at the top.
   expect(fitted.points[2]).toEqual([110, 10])
+})
+
+test('playing behind: events are shown once their time comes, in order, and a missed one starts over', () => {
+  const view = { cars: {}, order: [], track: { flag: 'green' } }
+  const snapshot = { at: 1000, seq: 5, status: 'live', view }
+  const patch = (seq, at, flag) => ({ event: 'patch', data: { seq, at, updatedAt: 'x', track: { flag } } })
+  const queue = [{ event: 'snapshot', data: snapshot }, patch(6, 2000, 'sc'), patch(7, 3000, 'green')]
+
+  // Nothing shown yet: the snapshot at once, the patches when due.
+  let played = playQueue(null, queue, 500)
+  expect(played.live.seq).toBe(5)
+  expect(played.queue).toHaveLength(2)
+  played = playQueue(played.live, played.queue, 2500)
+  expect(played.live).toMatchObject({ seq: 6, at: 2000, view: { track: { flag: 'sc' } } })
+  expect(played.live.view.at).toBeUndefined()
+  played = playQueue(played.live, played.queue, 9999)
+  expect(played).toMatchObject({ live: { seq: 7 }, queue: [], gap: false })
+
+  // A gap in seq: start over.
+  expect(playQueue(played.live, [patch(9, 4000, 'red')], 9999).gap).toBe(true)
 })

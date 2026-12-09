@@ -16,7 +16,7 @@ import LiveMap from './LiveMap'
 import F1tvSheet, { F1TV_STATUS } from './F1tvConnect'
 import { dismissArrival, onArrival, takeArrival, useF1tvToken } from './f1tv'
 import { useF1tv } from './f1tvFeed'
-import { STREAM_SILENT_MS, applyPatch, carState, compound, gapText, intervalText, lapTone, liveFreshness, pitStops, progressLine, stintText, strategyLaps, trackTone } from './liveModel'
+import { STREAM_SILENT_MS, playQueue, carState, compound, gapText, intervalText, lapTone, liveFreshness, pitStops, progressLine, stintText, strategyLaps, trackTone } from './liveModel'
 
 // The Live page: the timing tower of the session that is on, from the server's own copy of F1's live timing
 // (server/live). The page loads the state as it stands, then follows the server's stream of changes. Outside a
@@ -32,29 +32,53 @@ const RETRY_MS = 5000
 // connection: 'loading', 'open', 'reconnecting' (lost after something was shown) or 'failed' (nothing loaded yet).
 // health is the server's last report on its feed, with receivedAt; lastEventAt is when anything last arrived.
 // The stream is closed while the tab is hidden and opened again, from a fresh snapshot, when it is shown.
-function useLive() {
+//
+// delayMs plays everything that long behind, to match a TV picture: the stream starts from the page as it was
+// then, and each event waits until its time (on the server's clock, from the health reports) comes. A new
+// delay opens the stream again; the page keeps showing what it had until the new start is due.
+function useLive(delayMs) {
   const [live, setLive] = useState(null)
   const liveRef = useRef(null)
   const [connection, setConnection] = useState('loading')
   const [health, setHealth] = useState(null)
   const [lastEventAt, setLastEventAt] = useState(null)
   const lastEventRef = useRef(0)
+  // The server's clock minus this one's.
+  const offsetRef = useRef(0)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let source = null
     let retryTimer = null
     let stopped = false
+    let queue = []
     const store = (value) => {
       liveRef.current = value
       setLive(value)
+    }
+
+    const play = () => {
+      // Without a delay, everything is shown as it arrives.
+      const target = delayMs > 0 ? Date.now() + offsetRef.current - delayMs : Infinity
+      const played = playQueue(liveRef.current, queue, target)
+      queue = played.queue
+      if (played.live !== liveRef.current) store(played.live)
+      if (played.gap) {
+        // A missed change: start over from a fresh snapshot.
+        close()
+        open()
+      }
     }
 
     const heard = (report) => {
       const at = Date.now()
       lastEventRef.current = at
       setLastEventAt(at)
-      if (report) setHealth({ ...report, receivedAt: at })
+      if (report) {
+        setHealth({ ...report, receivedAt: at })
+        const serverAt = Date.parse(report.at)
+        if (Number.isFinite(serverAt)) offsetRef.current = serverAt - at
+      }
     }
 
     // reconnecting: opened again because the stream went silent; the page keeps saying so until news arrives.
@@ -63,27 +87,26 @@ function useLive() {
       // Opening (again, after the tab was hidden) counts as hearing from the site, so a stream that is
       // just starting is not reported as silent.
       if (!reconnecting) heard(null)
-      source = new EventSource('/api/live/stream')
+      queue = []
+      const delay = Math.round(delayMs / 1000)
+      source = new EventSource(delay > 0 ? `/api/live/stream?delay=${delay}` : '/api/live/stream')
       source.addEventListener('snapshot', (event) => {
         const snapshot = JSON.parse(event.data)
-        store(snapshot)
-        heard(snapshot.health)
+        // Played without delay, a snapshot's health is the server's clock now; played behind, it is old.
+        heard(delay > 0 ? null : snapshot.health)
+        queue.push({ event: 'snapshot', data: snapshot })
+        play()
         setConnection('open')
       })
       source.addEventListener('health', (event) => {
         heard(JSON.parse(event.data))
+        play()
         setConnection('open')
       })
       source.addEventListener('patch', (event) => {
         heard(null)
-        const next = applyPatch(liveRef.current, JSON.parse(event.data))
-        if (next) {
-          store(next)
-        } else {
-          // A missed change: start over from a fresh snapshot.
-          close()
-          open()
-        }
+        queue.push({ event: 'patch', data: JSON.parse(event.data) })
+        play()
       })
       // EventSource reconnects by itself after a dropped stream, but gives up on an error answer (a release
       // starting up answers 503), so that case is retried here. Meanwhile the page keeps the last state.
@@ -111,18 +134,82 @@ function useLive() {
       close()
       open(true)
     }, 5000)
+    // Events waiting for their time.
+    const player = delayMs > 0 ? setInterval(play, 250) : null
 
     open()
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       stopped = true
       clearInterval(watchdog)
+      clearInterval(player)
       close()
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [attempt])
+  }, [attempt, delayMs])
 
   return { live, connection, health, lastEventAt, retry: () => { setConnection('loading'); setAttempt((value) => value + 1) } }
+}
+
+// The TV delay in seconds, kept in this browser: { seconds, setSeconds, delayMs }. delayMs follows the slider
+// half a second after it stops moving, so dragging it does not open the stream again at every step.
+const DELAY_KEY = 'f1-calendar:tv-delay'
+const MAX_DELAY_S = 120
+function useTvDelay() {
+  const [seconds, setSecondsState] = useState(() => {
+    try {
+      const stored = Number(localStorage.getItem(DELAY_KEY))
+      return Number.isFinite(stored) ? Math.min(MAX_DELAY_S, Math.max(0, Math.round(stored))) : 0
+    } catch {
+      return 0
+    }
+  })
+  const [delayMs, setDelayMs] = useState(seconds * 1000)
+  useEffect(() => {
+    const timer = setTimeout(() => setDelayMs(seconds * 1000), 500)
+    return () => clearTimeout(timer)
+  }, [seconds])
+  const setSeconds = (value) => {
+    const clamped = Math.min(MAX_DELAY_S, Math.max(0, Math.round(value)))
+    setSecondsState(clamped)
+    try {
+      localStorage.setItem(DELAY_KEY, String(clamped))
+    } catch {
+      // Kept for this visit only.
+    }
+  }
+  return { seconds, setSeconds, delayMs }
+}
+
+// The TV delay control: a slider, with a second less or more on either side for fine tuning.
+function DelayControl({ seconds, onChange }) {
+  return (
+    <div className="live-delay">
+      <div className="live-delay-top">
+        <label htmlFor="live-delay" className="live-delay-label">TV delay</label>
+        <output htmlFor="live-delay" className="live-delay-value">{seconds ? `${seconds} s behind` : 'Off'}</output>
+      </div>
+      <div className="live-delay-row">
+        <button type="button" className="icon-button live-delay-step" onClick={() => onChange(seconds - 1)} disabled={seconds <= 0} aria-label="One second less">−</button>
+        <input
+          id="live-delay"
+          type="range"
+          min="0"
+          max={MAX_DELAY_S}
+          step="1"
+          value={seconds}
+          onChange={(event) => onChange(Number(event.target.value))}
+          aria-valuetext={seconds ? `${seconds} seconds behind` : 'No delay'}
+          aria-describedby="live-delay-hint"
+        />
+        <button type="button" className="icon-button live-delay-step" onClick={() => onChange(seconds + 1)} disabled={seconds >= MAX_DELAY_S} aria-label="One second more">+</button>
+      </div>
+      <p id="live-delay-hint" className="live-delay-hint">
+        Timing runs ahead of the TV picture, often by 20 to 60 seconds. Set the delay so a car crosses the line here
+        when it does on your screen, and the page won’t give anything away early.
+      </p>
+    </div>
+  )
 }
 
 function useNow(intervalMs) {
@@ -154,7 +241,7 @@ const STATUS_CHIPS = {
   waiting: ['waiting', 'Not started']
 }
 
-function SessionHeader({ view, nowMs }) {
+function SessionHeader({ view, nowMs, delaySeconds, children }) {
   const progress = progressLine(view, nowMs)
   const [chipTone, chipLabel] = STATUS_CHIPS[view.status] || ['waiting', 'Waiting']
   const tone = trackTone(view.track)
@@ -172,6 +259,7 @@ function SessionHeader({ view, nowMs }) {
           {view.track && view.status !== 'finished' && (
             <span className={`chip live-chip live-flag--${tone}`}>{view.track.label}</span>
           )}
+          {delaySeconds > 0 && <span className="chip live-chip live-chip--waiting">{delaySeconds} s behind</span>}
         </div>
       </div>
       {progress && (
@@ -189,6 +277,7 @@ function SessionHeader({ view, nowMs }) {
           <span className={weather.rain ? 'live-rain' : undefined}>{weather.rain ? 'Rain' : 'Dry'}</span>
         </p>
       )}
+      {children}
     </section>
   )
 }
@@ -549,11 +638,13 @@ export default function Live() {
   // Said once, right after the connect script brought the visitor back.
   const [arrival, setArrival] = useState(takeArrival)
   useEffect(() => onArrival(() => setArrival(takeArrival())), [])
-  const { live, connection, health, lastEventAt, retry } = useLive()
+  const tvDelay = useTvDelay()
+  const { delayMs } = tvDelay
+  const { live, connection, health, lastEventAt, retry } = useLive(delayMs)
   const view = live?.status === 'live' ? live.view : null
   // The visitor's own F1 TV, only while a session is shown, straight from this browser to Formula 1.
   const f1tvToken = useF1tvToken()
-  const f1tv = useF1tv(f1tvToken, Boolean(view) && view.status !== 'finished')
+  const f1tv = useF1tv(f1tvToken, Boolean(view) && view.status !== 'finished', delayMs)
   // A second's tick while a session is shown: the clock runs, and the page notices when updates stop coming.
   const nowMs = useNow(view ? 1000 : 0)
   const freshness = view
@@ -564,6 +655,10 @@ export default function Live() {
   // How far the server's clock is ahead of this one: the map's timing points are on the server's clock.
   const serverAt = Date.parse(health?.at)
   const clockOffsetMs = Number.isFinite(serverAt) && health?.receivedAt ? serverAt - health.receivedAt : 0
+  // Everything the page works out from the time (the session clock, cars moving on the map) runs as far behind
+  // as the TV delay; only the notes about the connection keep to the real time.
+  const shownNowMs = clockNowMs - delayMs
+  const shownOffsetMs = clockOffsetMs - delayMs
 
   useEffect(() => {
     document.body.classList.add('cal-body')
@@ -639,9 +734,11 @@ export default function Live() {
         {view && (
           <div className={freshness.level === 'lost' ? 'live-layout is-stale' : 'live-layout'}>
             <FreshnessBanner freshness={freshness} updatedAt={live.updatedAt} timeZone={timeZone} />
-            <SessionHeader view={view} nowMs={clockNowMs} />
+            <SessionHeader view={view} nowMs={shownNowMs} delaySeconds={Math.round(delayMs / 1000)}>
+              <DelayControl seconds={tvDelay.seconds} onChange={tvDelay.setSeconds} />
+            </SessionHeader>
             <TimingTower view={view} />
-            <LiveMap view={view} clockOffsetMs={clockOffsetMs} f1tv={f1tv} onConnect={() => setF1tvOpen(true)} />
+            <LiveMap view={view} clockOffsetMs={shownOffsetMs} delayMs={delayMs} f1tv={f1tv} onConnect={() => setF1tvOpen(true)} />
             {f1tv.carData && <CarData view={view} carData={f1tv.carData} />}
             <Strategy view={view} />
             <div className="live-columns">

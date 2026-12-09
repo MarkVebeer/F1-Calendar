@@ -17,6 +17,10 @@ const LONGEST_SESSION = 5 * 60 * MINUTE;
 const BROADCAST_MS = 500;
 // How often the page hears that the server and its feed are still there, even when nothing changed.
 const HEALTH_MS = 5 * 1000;
+// How far back a page can ask to watch, to match a TV picture that runs behind the timing.
+const HISTORY_MS = 125 * 1000;
+// A full copy of the page is kept this often; what changed in between is kept as the patches that were sent.
+const CHECKPOINT_MS = 5 * 1000;
 const CHECK_MS = 30 * 1000;
 const RETRY_MS = [5, 15, 30, 60].map((seconds) => seconds * 1000);
 // The feed still shows the last session until it moves on to the next; one that started this far
@@ -73,10 +77,12 @@ function createLiveService({ findSessions, openSource, recorder = null, estimato
     };
   }
 
-  // What GET /api/live answers, and the first event of every stream.
+  // What GET /api/live answers, and the first event of every stream. `at` is when it was true, on the
+  // server's clock: a page that plays the timing behind (to match a TV) shows each event that long after `at`.
   function snapshot() {
     const current = status();
     return {
+      at: now(),
       status: current,
       scheduled,
       next,
@@ -88,7 +94,40 @@ function createLiveService({ findSessions, openSource, recorder = null, estimato
     };
   }
 
+  // The last HISTORY_MS of what was sent: full copies of the page (checkpoints, some of them sent as a
+  // "snapshot" event, the others taken every CHECKPOINT_MS) and every patch since the oldest checkpoint.
+  let checkpoints = [];
+  let patches = [];
+  function remember(event, data) {
+    if (event === 'snapshot') {
+      checkpoints.push({ data, sent: true });
+    } else {
+      patches.push(data);
+      if (!checkpoints.length || data.at - checkpoints.at(-1).data.at >= CHECKPOINT_MS) checkpoints.push({ data: snapshot(), sent: false });
+    }
+    // Drop what no page can ask for any more, always keeping one checkpoint to start from.
+    const keepFrom = data.at - HISTORY_MS;
+    while (checkpoints.length > 1 && checkpoints[1].data.at <= keepFrom) checkpoints.shift();
+    const oldestSeq = checkpoints[0].data.seq;
+    while (patches.length && patches[0].seq <= oldestSeq) patches.shift();
+  }
+
+  // What a page playing `delayMs` behind needs to start: the page as it was then, and every event since,
+  // each with its `at`. With less history than that (the server just started), it starts from the oldest kept.
+  function backlog(delayMs) {
+    if (!checkpoints.length) return { snapshot: snapshot(), events: [] };
+    const target = now() - delayMs;
+    const start = [...checkpoints].reverse().find((checkpoint) => checkpoint.data.at <= target) || checkpoints[0];
+    const after = (data) => data.seq > start.data.seq;
+    const events = [
+      ...checkpoints.filter((checkpoint) => checkpoint.sent && after(checkpoint.data)).map(({ data }) => ({ event: 'snapshot', data })),
+      ...patches.filter(after).map((data) => ({ event: 'patch', data }))
+    ].sort((a, b) => a.data.seq - b.data.seq);
+    return { snapshot: start.data, events };
+  }
+
   function emit(event, data) {
+    if (event === 'snapshot' || event === 'patch') remember(event, data);
     for (const listener of listeners) {
       try {
         listener(event, data);
@@ -131,7 +170,7 @@ function createLiveService({ findSessions, openSource, recorder = null, estimato
     sentView = view;
     if (!patch) return;
     seq += 1;
-    emit('patch', { seq, updatedAt, ...patch });
+    emit('patch', { seq, at: now(), updatedAt, ...patch });
   }
 
   function clearSession() {
@@ -253,6 +292,7 @@ function createLiveService({ findSessions, openSource, recorder = null, estimato
     check,
     broadcast,
     snapshot,
+    backlog,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

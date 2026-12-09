@@ -40,7 +40,7 @@ const teamColour = (car) => (/^[0-9a-f]{6}$/i.test(car?.colour || '') ? `#${car.
 // points where it should be, and the page says, in words right above the map, that these are estimates.
 // With the visitor's own F1 TV connected and sending positions (f1tv.positionsRef), the cars are where
 // Formula 1 says they are, played a moment behind.
-export default function LiveMap({ view, clockOffsetMs, f1tv, onConnect }) {
+export default function LiveMap({ view, clockOffsetMs, delayMs = 0, f1tv, onConnect }) {
   const map = view.map
   const track = useTrackPath(map?.mapped ? map.circuitKey : null)
   const fitted = useMemo(() => (track ? fitPath(track.points, MAP_WIDTH, MAP_PADDING) : null), [track])
@@ -68,7 +68,7 @@ export default function LiveMap({ view, clockOffsetMs, f1tv, onConnect }) {
 
   // The page moves the cars itself, every frame (once a second with reduced motion), without React.
   const latest = useRef({})
-  latest.current = { cars: map?.cars || {}, offset: clockOffsetMs, real: real ? f1tv.positionsRef : null }
+  latest.current = { cars: map?.cars || {}, offset: clockOffsetMs, delay: delayMs, real: real ? f1tv.positionsRef : null }
   const marks = useRef({})
   const shown = useRef({})
   useEffect(() => {
@@ -86,7 +86,7 @@ export default function LiveMap({ view, clockOffsetMs, f1tv, onConnect }) {
       const step = time - last
       last = time
       const serverNow = Date.now() + latest.current.offset
-      const realCars = latest.current.real?.current.at(Date.now()) || null
+      const realCars = latest.current.real?.current.at(Date.now() - latest.current.delay) || null
       for (const [number, mark] of Object.entries(marks.current)) {
         if (!mark) continue
         if (realCars) {

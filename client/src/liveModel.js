@@ -5,13 +5,36 @@
 // waits for the next snapshot, which the stream sends on reconnect.
 export function applyPatch(live, patch) {
   if (!live?.view || patch.seq !== live.seq + 1) return null
-  const { seq, updatedAt, cars, ...fields } = patch
+  const { seq, at, updatedAt, cars, ...fields } = patch
   return {
     ...live,
     seq,
+    at,
     updatedAt,
     view: { ...live.view, ...fields, cars: cars ? { ...live.view.cars, ...cars } : live.view.cars }
   }
+}
+
+// Plays the stream's events in order, each once its `at` (server clock) is at or before targetMs: now on the
+// server's clock less the chosen TV delay. Returns { live, queue, gap }: the page to show, the events still
+// to come, and gap = true when a change was missed (the stream must start over). With nothing shown yet, the
+// first snapshot is shown at once rather than leaving the page empty.
+export function playQueue(live, queue, targetMs) {
+  let shown = live
+  let index = 0
+  for (; index < queue.length; index += 1) {
+    const { event, data } = queue[index]
+    const due = data.at === undefined || data.at <= targetMs || (!shown && event === 'snapshot')
+    if (!due) break
+    if (event === 'snapshot') {
+      shown = data
+    } else {
+      const next = applyPatch(shown, data)
+      if (!next) return { live: shown, queue: [], gap: true }
+      shown = next
+    }
+  }
+  return { live: shown, queue: queue.slice(index), gap: false }
 }
 
 // The time left on the session clock at nowMs: the feed states it now and then and says whether it runs.

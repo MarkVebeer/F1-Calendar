@@ -16,6 +16,8 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
 export const POSITION_DELAY_MS = 1500
 // Positions older than this (on the feed's clock) are not shown.
 const POSITION_STALE_MS = 10 * 1000
+// How much is kept, so the page can play it behind by the TV delay (up to 120 s).
+const KEPT_MS = 130 * 1000
 // CarData channels: 0 RPM, 2 speed (km/h), 3 gear, 4 throttle (%), 5 brake (0 or 100).
 const CHANNELS = { rpm: '0', speed: '2', gear: '3', throttle: '4', brake: '5' }
 
@@ -76,7 +78,7 @@ export function createPositionBuffer() {
       const offset = newest - receivedAtMs
       // Batches arrive late, never early: the smallest lag seen is the closest to the truth.
       offsetMs = offsetMs === null ? offset : Math.max(offset, offsetMs - 50)
-      samples = [...samples, ...batch].sort((a, b) => a.t - b.t).filter((sample) => sample.t > newest - 30 * 1000)
+      samples = [...samples, ...batch].sort((a, b) => a.t - b.t).filter((sample) => sample.t > newest - KEPT_MS)
     },
     // { number: [x, y] } at this browser's time nowMs, played POSITION_DELAY_MS behind; null with nothing recent.
     at(nowMs) {
@@ -189,13 +191,16 @@ export function connectF1tv({ token, onPositions, onCarData, onStatus, WebSocket
 }
 
 // The F1 TV connection while `active` (a session is on and a token is kept) and the tab is shown, like the
-// page's own timing stream: { status, positionsRef, carData }.
+// page's own timing stream: { status, positionsRef, carData }. Car data is shown `delayMs` behind, like the
+// rest of the page; the map reads positions from the buffer at its own delayed time.
 // positionsRef.current is a buffer the map reads every frame; carData updates a few times a second.
-export function useF1tv(token, active) {
+export function useF1tv(token, active, delayMs = 0) {
   const positions = useRef(createPositionBuffer())
   const [status, setStatus] = useState(null)
   const [carData, setCarData] = useState(null)
   const [shown, setShown] = useState(() => !document.hidden)
+  const delayRef = useRef(delayMs)
+  delayRef.current = delayMs
 
   useEffect(() => {
     const onVisibility = () => setShown(!document.hidden)
@@ -211,26 +216,36 @@ export function useF1tv(token, active) {
       return undefined
     }
     if (!shown) return undefined
+    // Car data as it arrives, merged, kept with when it arrived; every 250 ms the page shows the newest
+    // reading from at least `delay` ago.
+    let merged = {}
     let pending = null
-    let flushTimer = null
+    let kept = []
+    let showing = null
+    const player = setInterval(() => {
+      const nowMs = Date.now()
+      if (pending) {
+        merged = { ...merged, ...pending }
+        pending = null
+        kept.push({ at: nowMs, data: merged })
+        kept = kept.filter((entry) => entry.at > nowMs - KEPT_MS)
+      }
+      const due = kept.filter((entry) => entry.at <= nowMs - delayRef.current).at(-1) || null
+      if (due && due !== showing) {
+        showing = due
+        setCarData(due.data)
+      }
+    }, 250)
     const connection = connectF1tv({
       token,
       onStatus: setStatus,
       onPositions: (batch, receivedAt) => positions.current.add(batch, receivedAt),
       onCarData: (latest) => {
         pending = { ...(pending || {}), ...latest }
-        if (!flushTimer) {
-          flushTimer = setTimeout(() => {
-            flushTimer = null
-            const update = pending
-            pending = null
-            setCarData((current) => ({ ...(current || {}), ...update }))
-          }, 250)
-        }
       }
     })
     return () => {
-      clearTimeout(flushTimer)
+      clearInterval(player)
       connection.close()
     }
   }, [token, active, shown])

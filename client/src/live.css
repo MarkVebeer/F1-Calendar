@@ -30,7 +30,8 @@
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     "main progress"
-    "weather weather";
+    "weather weather"
+    "delay delay";
   gap: 14px 16px;
   padding: 20px;
   background: var(--surface);
@@ -877,4 +878,67 @@
   margin: 0;
   color: var(--accent-text);
   font-size: 0.8125rem;
+}
+
+/* ---------- TV delay ---------- */
+
+.live-delay {
+  grid-area: delay;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.live-delay {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.live-delay-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.live-delay-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-delay-label {
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.live-delay input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.live-delay-step {
+  flex: none;
+  font-size: 1.125rem;
+  line-height: 1;
+}
+
+.live-delay-step:disabled {
+  opacity: 0.4;
+}
+
+.live-delay-value {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.live-delay-hint {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  line-height: 1.45;
 }

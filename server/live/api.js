@@ -1,7 +1,7 @@
 // The Live page's API. Both answers come from the live service in this process; nothing here calls out.
 //
 //   GET /api/live          the page as it stands: { status, scheduled, next, seq, updatedAt, error, view }
-//   GET /api/live/stream   Server-Sent Events: "snapshot" (the same as above) first and after any change of status,
+//   GET /api/live/stream   (?delay=seconds, up to MAX_DELAY_S) Server-Sent Events: "snapshot" (the same as above) first and after any change of status,
 //                          then "patch" events with what changed ({ seq, updatedAt, ...fields, cars: { number: row } }).
 //                          A patch applies to the view of seq - 1; on a gap the page waits for a fresh snapshot.
 //   GET /api/live/track/:key  a circuit's path for the estimated map (server/live/tracks.json), by F1's circuit key.
@@ -14,6 +14,8 @@ const { loadTracks } = require('./estimate');
 
 const HEARTBEAT_MS = 15 * 1000;
 const MAX_STREAMS = 5000;
+// A page can play the timing up to this far behind, to match a TV picture; the service keeps that much history.
+const MAX_DELAY_S = 120;
 
 function liveRouter({ getService }) {
   const router = express.Router();
@@ -59,7 +61,18 @@ function liveRouter({ getService }) {
     });
     const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     res.write('retry: 5000\n\n');
-    send('snapshot', service.snapshot());
+    // Every event carries `at`. A page playing behind gets the page as it was `delay` seconds ago and every
+    // change since, at once, and shows each when its time comes; the live events follow without a gap.
+    const delay = Math.min(MAX_DELAY_S, Math.max(0, Math.round(Number(req.query.delay) || 0)));
+    if (delay > 0) {
+      const { snapshot, events } = service.backlog(delay * 1000);
+      send('snapshot', snapshot);
+      for (const { event, data } of events) send(event, data);
+      // The server's clock now, so the page knows how far behind to play from the start.
+      send('health', service.snapshot().health);
+    } else {
+      send('snapshot', service.snapshot());
+    }
 
     const unsubscribe = service.subscribe(send);
     const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
@@ -82,4 +95,4 @@ function liveRouter({ getService }) {
   return router;
 }
 
-module.exports = { liveRouter };
+module.exports = { liveRouter, MAX_DELAY_S };

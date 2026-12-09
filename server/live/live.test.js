@@ -323,3 +323,35 @@ test('estimated map: cars are placed at the timing points they pass, with their 
   see({ Lines: { 1: { InPit: true } } }, 41000);
   expect(estimator.describe(state).cars[1]).toMatchObject({ lapMs: Math.round(89000 * 1.4), pit: true });
 });
+
+test('a page playing behind starts from the page as it was then, with every change since', async () => {
+  const { service, sources, events, advance } = setup();
+  await service.check();
+  sources[0].handlers.onSnapshot(snapshot());
+  service.broadcast();
+  const start = events.at(-1)[1];
+
+  // A change of flag every 4 s for a minute.
+  for (let step = 1; step <= 15; step += 1) {
+    advance(4000);
+    sources[0].handlers.onChange('TrackStatus', { Status: step % 2 ? '4' : '1' }, null);
+    service.broadcast();
+  }
+  const live = service.snapshot();
+
+  // 30 s behind: a full copy from shortly before then (copies are taken with a patch, 5 s or more apart;
+  // here patches come every 4 s, so 8 s), and the patches after it, in order and unbroken.
+  const { snapshot: then, events: since } = service.backlog(30 * 1000);
+  expect(then.at).toBeLessThanOrEqual(live.at - 30 * 1000);
+  expect(then.at).toBeGreaterThanOrEqual(live.at - 38 * 1000);
+  expect(since.every(({ event }) => event === 'patch')).toBe(true);
+  since.forEach(({ data }, index) => expect(data.seq).toBe(then.seq + index + 1));
+  expect(since.at(-1).data.seq).toBe(live.seq);
+  expect(since.at(-1).data.track.flag).toBe(live.view.track.flag);
+
+  // Further back than kept: it starts from the oldest copy, here the very first snapshot ("connecting"),
+  // and the live one follows as an event.
+  const fromStart = service.backlog(10 * 60 * 1000);
+  expect(fromStart.snapshot).toMatchObject({ seq: events[0][1].seq, status: 'connecting' });
+  expect(fromStart.events[0]).toMatchObject({ event: 'snapshot', data: { seq: start.seq, status: 'live' } });
+});

@@ -15,7 +15,7 @@ import { AlertIcon, CloseIcon } from './icons'
 import LiveMap from './LiveMap'
 import F1tvSheet, { F1TV_STATUS } from './F1tvConnect'
 import { dismissArrival, onArrival, takeArrival, useF1tvToken } from './f1tv'
-import { useF1tv } from './f1tvFeed'
+import { carRunning, useF1tv } from './f1tvFeed'
 import { STREAM_SILENT_MS, playQueue, carState, compound, gapText, intervalText, lapTone, liveFreshness, pitStops, progressLine, stintText, strategyLaps, trackTone } from './liveModel'
 
 // The Live page: the timing tower of the session that is on, from the server's own copy of F1's live timing
@@ -304,54 +304,77 @@ function FreshnessBanner({ freshness, updatedAt, timeZone }) {
 
 // Speed, gear, throttle and brake for every car, from the visitor's own F1 TV. Numbers carry the values;
 // the two thin bars only help the eye run down the column.
+// Each car's speed, gear, pedals and RPM from the visitor's F1 TV. A car standing with its engine off says so in
+// one cell; with none running (before a session, in a red flag, after it) the table gives way to a line saying so.
 function CarData({ view, carData }) {
   const rows = view.order.map((number) => [view.cars[number], carData[number]]).filter(([car, data]) => car && data && !car.retired)
   if (!rows.length) return null
+  const anyRunning = rows.some(([, data]) => carRunning(data))
   return (
     <section className="live-section" aria-labelledby="live-cardata-title">
       <div className="live-map-head">
         <h2 id="live-cardata-title" className="live-section-title">Car data</h2>
         <span className="chip chip--live">F1 TV</span>
       </div>
-      <div className="timing-board live-board">
-        <table className="timing-table live-table car-data">
-          <thead>
-            <tr>
-              <th scope="col" className="t-pos"><abbr title="Position">Pos</abbr></th>
-              <th scope="col">Driver</th>
-              <th scope="col" className="t-num">Speed</th>
-              <th scope="col" className="t-num">Gear</th>
-              <th scope="col">Throttle</th>
-              <th scope="col">Brake</th>
-              <th scope="col" className="t-num col-wide">RPM</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(([car, data]) => (
-              <tr key={car.number}>
-                <td className="t-pos">{car.position}</td>
-                <th scope="row" className="t-name">
-                  <span className="name-cell">
-                    <TeamDot team={{ colour: car.colour }} />
-                    <span className="name-main">{car.code}</span>
-                  </span>
-                </th>
-                <td className="t-num">{data.speed ?? '–'}<span className="car-data-unit"> km/h</span></td>
-                <td className="t-num">{data.gear === 0 ? 'N' : data.gear ?? '–'}</td>
-                <td>
-                  <span className="car-data-bar" style={{ '--share': `${Math.max(0, Math.min(100, data.throttle ?? 0))}%` }}>
-                    <span>{data.throttle ?? '–'}%</span>
-                  </span>
-                </td>
-                <td>
-                  <span className={data.brake > 0 ? 'car-data-brake is-on' : 'car-data-brake'}>{data.brake > 0 ? 'On' : 'Off'}</span>
-                </td>
-                <td className="t-num col-wide">{data.rpm ?? '–'}</td>
+      {!anyRunning ? (
+        <p className="live-map-note">
+          The cars aren’t running right now. Speed, gear, throttle, brake and RPM show here once they are.
+        </p>
+      ) : (
+        <div className="timing-board live-board">
+          <table className="timing-table live-table car-data">
+            <thead>
+              <tr>
+                <th scope="col" className="t-pos"><abbr title="Position">Pos</abbr></th>
+                <th scope="col">Driver</th>
+                <th scope="col" className="t-num">Speed</th>
+                <th scope="col" className="t-num">Gear</th>
+                <th scope="col">Throttle</th>
+                <th scope="col">Brake</th>
+                <th scope="col" className="t-num col-wide">RPM</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {rows.map(([car, data]) => (
+                <tr key={car.number} className={carRunning(data) ? undefined : 'is-off'}>
+                  <td className="t-pos">{car.position}</td>
+                  <th scope="row" className="t-name">
+                    <span className="name-cell">
+                      <TeamDot team={{ colour: car.colour }} />
+                      <span className="name-main">{car.code}</span>
+                    </span>
+                  </th>
+                  {carRunning(data) ? (
+                    <>
+                      <td className="t-num">{data.speed ?? '–'}<span className="car-data-unit"> km/h</span></td>
+                      <td className="t-num">{data.gear === 0 ? 'N' : data.gear ?? '–'}</td>
+                      <td>
+                        {data.throttle === null ? (
+                          <span className="t-none">–</span>
+                        ) : (
+                          <span className="car-data-bar" style={{ '--share': `${data.throttle}%` }}>
+                            <span>{data.throttle}%</span>
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        {data.brake === null ? (
+                          <span className="t-none">–</span>
+                        ) : (
+                          <span className={data.brake > 0 ? 'car-data-brake is-on' : 'car-data-brake'}>{data.brake > 0 ? 'On' : 'Off'}</span>
+                        )}
+                      </td>
+                      <td className="t-num col-wide">{data.rpm ?? '–'}</td>
+                    </>
+                  ) : (
+                    <td colSpan={5} className="car-data-off">Engine off</td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   )
 }

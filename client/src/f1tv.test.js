@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { deflateRawSync } from 'node:zlib'
 import { connectScript, linkScript, isExpired, parseToken, tokenInfo } from './f1tv'
-import { connectF1tv, createPositionBuffer, inflateTopic, latestCarData, positionSamples } from './f1tvFeed'
+import { carRunning, connectF1tv, createPositionBuffer, inflateTopic, latestCarData, positionSamples } from './f1tvFeed'
 
 const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
 const token = [part({ alg: 'RS256' }), part({ exp: 2000000000, SubscribedProduct: 'F1 TV Pro' }), 'c2lnbmF0dXJl'].join('.')
@@ -116,4 +116,15 @@ test('the link script copies a link to the Live page with the sign-in after the 
   // Pasted on the phone, the link gives the sign-in back.
   expect(parseToken(link)).toBe(token)
   expect(parseToken(`  ${link}  `)).toBe(token)
+})
+
+test('a car switched off: pedals the feed has no reading for (104) are unknown, and the car is not running', () => {
+  const carData = { Entries: [{ Utc: '2026-12-06T13:20:00Z', Cars: { 1: { Channels: { 0: 0, 2: 0, 3: 0, 4: 104, 5: 104 } }, 4: { Channels: { 0: 10500, 2: 0, 3: 1, 4: 15, 5: 100 } } } }] }
+  const latest = latestCarData(carData)
+  expect(latest[1]).toMatchObject({ rpm: 0, speed: 0, gear: 0, throttle: null, brake: null })
+  expect(carRunning(latest[1])).toBe(false)
+  // Standing in the pit lane with the engine on is running.
+  expect(latest[4]).toMatchObject({ throttle: 15, brake: 100 })
+  expect(carRunning(latest[4])).toBe(true)
+  expect(carRunning(undefined)).toBe(false)
 })

@@ -942,3 +942,13 @@
   font-size: 0.8125rem;
   line-height: 1.45;
 }
+
+.car-data tr.is-off .t-name,
+.car-data tr.is-off .t-pos {
+  color: var(--text-3);
+}
+
+.car-data-off {
+  color: var(--text-3);
+  font-size: 0.8125rem;
+}

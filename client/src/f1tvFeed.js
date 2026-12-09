@@ -46,7 +46,11 @@ export function positionSamples(data) {
   return samples.sort((a, b) => a.t - b.t)
 }
 
-// CarData.z → the newest reading per car: { number: { t, rpm, speed, gear, throttle, brake } }.
+// Pedal channels are 0-100; the feed sends more (104) when it has no reading, as with a car switched off.
+const PEDALS = new Set(['throttle', 'brake'])
+
+// CarData.z → the newest reading per car: { number: { t, rpm, speed, gear, throttle, brake } }, each a number or
+// null when the feed has no reading (a pedal above 100).
 export function latestCarData(data) {
   const latest = {}
   for (const [, entry] of entries(data?.Entries)) {
@@ -58,12 +62,19 @@ export function latestCarData(data) {
       const reading = { t }
       for (const [name, channel] of Object.entries(CHANNELS)) {
         const value = Number(channels[channel])
-        reading[name] = Number.isFinite(value) ? value : null
+        const known = Number.isFinite(value) && !(PEDALS.has(name) && (value < 0 || value > 100))
+        reading[name] = known ? value : null
       }
       latest[number] = reading
     }
   }
   return latest
+}
+
+// Whether a car is running: not standing still with its engine off (in the garage, before or after a session,
+// or out of it).
+export function carRunning(reading) {
+  return Boolean(reading) && !(reading.speed === 0 && reading.rpm === 0)
 }
 
 // Keeps recent position samples and answers where each car was at a given time, between two samples.

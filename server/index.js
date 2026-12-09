@@ -16,6 +16,7 @@ const { startDiscordPresence } = require('./discordPresence');
 const { refreshResults, refreshTracks, refreshWeather, startScheduler } = require('./scheduler');
 const { resultsRouter } = require('./results/api');
 const { liveRouter } = require('./live/api');
+const { telemetryRouter } = require('./telemetry/api');
 const { liveEnabled, liveService } = require('./live');
 const { findTrackFile, loadRegistry } = require('./tracks/registry');
 const { syncCalendar, getSyncStatus } = require('./icsParser');
@@ -1036,6 +1037,9 @@ app.post('/api/admin/weather-debug', requireAdmin, async (req, res) => {
 
 // Session results and championship standings (server/results), read from the local database.
 app.use('/api', resultsRouter());
+
+// Telemetry (server/telemetry): laps and car data from OpenF1, read once and kept in the database.
+app.use('/api', telemetryRouter());
 
 // Live timing (server/live): served from the service this process runs once it has the background jobs.
 let liveRunning = null;

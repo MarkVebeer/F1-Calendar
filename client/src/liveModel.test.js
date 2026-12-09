@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { applyPatch, carState, clockRemainingMs, compound, formatAge, formatClock, gapText, intervalText, liveFreshness, pitStops, progressLine, stintText, strategyLaps } from './liveModel'
+import { applyPatch, estimatedProgress, fitPath, lapAhead, pathPoint, carState, clockRemainingMs, compound, formatAge, formatClock, gapText, intervalText, liveFreshness, pitStops, progressLine, stintText, strategyLaps } from './liveModel'
 
 const live = {
   status: 'live',
@@ -86,4 +86,22 @@ test('freshness: the page says when updates are delayed or lost, and only then',
   // A quiet feed outside a running session (before the start, after the flag) is no cause for alarm.
   expect(liveFreshness({ ...base, health: quiet, running: false }).level).toBe('ok')
   expect(formatAge(125_000)).toBe('2 min')
+})
+
+test('estimated map: a car moves on from its last timing point at its pace, but not past the next point but one', () => {
+  const car = { p: 0.9, at: 1_000_000, lapMs: 100_000, until: 0.05 }
+  expect(estimatedProgress(car, 1_000_000)).toBeCloseTo(0.9)
+  expect(estimatedProgress(car, 1_005_000)).toBeCloseTo(0.95)
+  // Across the line, and held at `until` when the next timing is late.
+  expect(estimatedProgress(car, 1_012_000)).toBeCloseTo(0.02)
+  expect(estimatedProgress(car, 1_040_000)).toBeCloseTo(0.05)
+  expect(lapAhead(0.95, 0.05)).toBeCloseTo(0.1)
+
+  const square = [[0, 0], [10, 0], [10, 10], [0, 10]]
+  expect(pathPoint(square, 0.125)).toEqual([5, 0])
+  expect(pathPoint(square, 0.875)).toEqual([0, 5])
+  const fitted = fitPath(square, 120, 10)
+  expect(fitted).toMatchObject({ width: 120, height: 120 })
+  // North up: the path's top edge (largest y) is drawn at the top.
+  expect(fitted.points[2]).toEqual([110, 10])
 })

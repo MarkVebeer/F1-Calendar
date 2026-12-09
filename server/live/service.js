@@ -7,6 +7,7 @@
 
 const { applyChange, fromSnapshot } = require('./merge');
 const { buildView, diffViews } = require('./view');
+const { createEstimator } = require('./estimate');
 
 const MINUTE = 60 * 1000;
 const CONNECT_BEFORE = 15 * MINUTE;
@@ -27,7 +28,8 @@ const SAME_SESSION_MS = 3 * 60 * MINUTE;
 //    current is the session whose window (CONNECT_BEFORE to endsAt + STAY_AFTER) holds nowMs.
 //  - openSource(handlers): connects to the feed (or a replay) and returns { close }.
 //  - recorder: optional { start(session), write(entry), stop() } that keeps the raw feed on disk.
-function createLiveService({ findSessions, openSource, recorder = null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, setEvery = setInterval, clearEvery = clearInterval }) {
+//  - estimator: works out the map's estimated car positions from the timing (./estimate.js).
+function createLiveService({ findSessions, openSource, recorder = null, estimator = createEstimator(), now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, setEvery = setInterval, clearEvery = clearInterval }) {
   let scheduled = null;
   let next = null;
   let source = null;
@@ -113,7 +115,7 @@ function createLiveService({ findSessions, openSource, recorder = null, now = Da
 
   function sendChanges() {
     if (dirty && state) {
-      view = buildView(state);
+      view = { ...buildView(state), map: estimator.describe(state) };
       dirty = false;
     }
     const current = status();
@@ -140,6 +142,7 @@ function createLiveService({ findSessions, openSource, recorder = null, now = Da
     dirty = false;
     updatedAt = null;
     lastFeedAt = null;
+    estimator.reset();
   }
 
   function disconnect() {
@@ -164,6 +167,7 @@ function createLiveService({ findSessions, openSource, recorder = null, now = Da
         failures = 0;
         lastError = null;
         state = fromSnapshot(snapshotState);
+        estimator.reset();
         dirty = true;
         lastFeedAt = now();
         updatedAt = new Date(lastFeedAt).toISOString();
@@ -177,6 +181,7 @@ function createLiveService({ findSessions, openSource, recorder = null, now = Da
         // The heartbeat only says the feed is alive; it changes nothing on the page.
         if (topic === 'Heartbeat') return;
         state = applyChange(state, topic, change);
+        if (topic === 'TimingData') estimator.observe(state, change, lastFeedAt);
         dirty = true;
         updatedAt = at;
         if (topic === 'SessionStatus' && /^(finalised|ends)$/i.test(state.SessionStatus?.Status || '')) finishedAt ||= now();

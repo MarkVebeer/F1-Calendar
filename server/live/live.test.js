@@ -286,3 +286,40 @@ test('health reports say whether the feed is connected and when it last spoke, e
   service.broadcast();
   expect(health.at(-1)[1].connected).toBe(false);
 });
+
+test('estimated map: cars are placed at the timing points they pass, with their pace and how far they may run on', () => {
+  const { createEstimator, lapLayout, lapMsOf } = require('./estimate');
+  const tracks = { 70: { lapMs: 88000, sectors: [0.2, 0.6], segments: [2, 2, 4], points: [] } };
+  const estimator = createEstimator({ tracks });
+  let state = fromSnapshot({
+    SessionInfo: { Meeting: { Circuit: { Key: 70 } } },
+    TrackStatus: { Status: '1' },
+    TimingData: { Lines: { 1: { BestLapTime: { Value: '1:28.000' }, Sectors: [{ Segments: [{ Status: 0 }, { Status: 0 }] }, { Segments: [{ Status: 0 }, { Status: 0 }] }, { Segments: [{ Status: 0 }, { Status: 0 }, { Status: 0 }, { Status: 0 }] }] } } }
+  });
+  const see = (change, atMs) => {
+    state = applyChange(state, 'TimingData', change);
+    estimator.observe(state, change, atMs);
+  };
+
+  expect(lapLayout(tracks[70], state).points).toEqual([0, 0.1, 0.2, 0.4, 0.6, 0.7, 0.8, 0.9]);
+  expect(lapMsOf('1:27.335')).toBe(87335);
+
+  // The second mini-sector of sector 2 ends at 0.6.
+  see({ Lines: { 1: { Sectors: { 1: { Segments: { 1: { Status: 2049 } } } } } } }, 1000);
+  expect(estimator.describe(state)).toEqual({
+    circuitKey: '70',
+    mapped: true,
+    cars: { 1: { p: 0.6, at: 1000, lapMs: 90640, until: 0.8, pit: false } }
+  });
+
+  // A repeat of a point already passed is ignored; the line resets the lap and gives the car its own pace.
+  see({ Lines: { 1: { Sectors: { 1: { Value: '35.100' } } } } }, 2000);
+  expect(estimator.describe(state).cars[1].at).toBe(1000);
+  see({ Lines: { 1: { NumberOfLaps: 12, LastLapTime: { Value: '1:29.000' } } } }, 40000);
+  expect(estimator.describe(state).cars[1]).toMatchObject({ p: 0, at: 40000, lapMs: 89000, until: 0.2 });
+
+  // Behind the Safety Car the pace drops; in the pits the car is marked.
+  state = applyChange(state, 'TrackStatus', { Status: '4' });
+  see({ Lines: { 1: { InPit: true } } }, 41000);
+  expect(estimator.describe(state).cars[1]).toMatchObject({ lapMs: Math.round(89000 * 1.4), pit: true });
+});

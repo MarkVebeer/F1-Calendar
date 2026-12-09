@@ -12,6 +12,7 @@ import { useTheme } from './theme'
 import { useTimeZone } from './timezone'
 import { formatDay, formatTime, timeZoneLabel } from './format'
 import { AlertIcon } from './icons'
+import LiveMap from './LiveMap'
 import { STREAM_SILENT_MS, applyPatch, carState, compound, gapText, intervalText, lapTone, liveFreshness, pitStops, progressLine, stintText, strategyLaps, trackTone } from './liveModel'
 
 // The Live page: the timing tower of the session that is on, from the server's own copy of F1's live timing
@@ -496,6 +497,9 @@ export default function Live() {
     : { level: 'ok' }
   // With updates lost the clock stops where the last news left it, rather than counting down on its own.
   const clockNowMs = freshness.level === 'lost' ? Math.min(nowMs, health?.receivedAt ?? nowMs) : nowMs
+  // How far the server's clock is ahead of this one: the map's timing points are on the server's clock.
+  const serverAt = Date.parse(health?.at)
+  const clockOffsetMs = Number.isFinite(serverAt) && health?.receivedAt ? serverAt - health.receivedAt : 0
 
   useEffect(() => {
     document.body.classList.add('cal-body')
@@ -560,6 +564,7 @@ export default function Live() {
             <FreshnessBanner freshness={freshness} updatedAt={live.updatedAt} timeZone={timeZone} />
             <SessionHeader view={view} nowMs={clockNowMs} />
             <TimingTower view={view} />
+            <LiveMap view={view} clockOffsetMs={clockOffsetMs} />
             <Strategy view={view} />
             <div className="live-columns">
               <PitStops view={view} />

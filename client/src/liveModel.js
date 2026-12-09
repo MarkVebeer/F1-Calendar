@@ -183,3 +183,41 @@ export function liveFreshness({ connection, lastEventAt, health, nowMs, running 
   }
   return { level: 'ok', title: null, detail: null }
 }
+
+// ---------- estimated map ----------
+
+// How far ahead `to` is of `from`, both shares of a lap: 0 up to (not including) 1.
+export const lapAhead = (from, to) => (((to - from) % 1) + 1) % 1
+
+// Where a car is estimated to be at serverNowMs, as a share of the lap: moved on from its last timing point
+// (p, at) at its pace (lapMs), but not past `until`, the next timing point but one.
+export function estimatedProgress(car, serverNowMs) {
+  const moved = Math.max(0, serverNowMs - car.at) / car.lapMs
+  return (car.p + Math.min(moved, lapAhead(car.p, car.until))) % 1
+}
+
+// The point at share p of the reference lap, on a path sampled at even times through that lap.
+export function pathPoint(points, p) {
+  const at = lapAhead(0, p) * points.length
+  const index = Math.floor(at) % points.length
+  const [x1, y1] = points[index]
+  const [x2, y2] = points[(index + 1) % points.length]
+  const share = at - Math.floor(at)
+  return [x1 + (x2 - x1) * share, y1 + (y2 - y1) * share]
+}
+
+// Fits a path into a box `width` wide, `padding` in from each edge; y grows downwards on screen.
+export function fitPath(points, width, padding) {
+  const xs = points.map(([x]) => x)
+  const ys = points.map(([, y]) => y)
+  const minX = Math.min(...xs)
+  const maxY = Math.max(...ys)
+  const spanX = Math.max(...xs) - minX || 1
+  const spanY = maxY - Math.min(...ys) || 1
+  const scale = (width - padding * 2) / spanX
+  return {
+    width,
+    height: Math.round(spanY * scale + padding * 2),
+    points: points.map(([x, y]) => [Math.round(((x - minX) * scale + padding) * 10) / 10, Math.round(((maxY - y) * scale + padding) * 10) / 10])
+  }
+}

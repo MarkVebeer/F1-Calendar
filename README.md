@@ -44,6 +44,7 @@ The website, API, background jobs and Discord bot all run in a single [Bun](http
 **Live timing**
 - During every practice, qualifying, sprint and race, a **Live** page shows the timing tower as it happens: position, gap, interval, last and best laps, the tyre on each car and how many laps it has done, pit stops and places gained.
 - A tyre strategy chart with every car's stints (compound, new or used set, laps on it) and a list of pit stops with the tyres before and after.
+- A track map with estimated car positions, clearly labelled as estimates (see below).
 - The session's flag (green, yellow, Safety Car, VSC, red), the lap count or the session clock, the weather, and race control messages.
 - The server keeps one connection to Formula 1's public live timing feed and passes changes on to every visitor, so the number of visitors does not change what is asked of F1. It only connects from 15 minutes before a session until it is over.
 - Only the data anyone can read without an account is used. Car positions and telemetry need an F1 TV subscription, and this server never uses one.
@@ -324,6 +325,16 @@ Open **Live** in the header, or `/live`. While a session is on it shows the timi
 
 The page is usually a little ahead of the TV picture, so it can show an overtake before you see it.
 
+### The estimated map
+
+The free feed does not say where the cars are; that (Position.z) needs an F1 TV account, which the server never uses. The map instead places each car from the timing: the feed says when a car finishes each mini-sector, sector and lap, and the page moves the car on from there at its own pace, never further than the next timing point but one. The page says above the map that these are estimates, not live positions.
+
+The circuit paths are in `server/live/tracks.json`: for each circuit, where one car was every 250 ms of a fast race lap, with the lap's sector split, from [OpenF1](https://openf1.org)'s free historical data. Circuits are keyed by Formula 1's circuit key, as the feed sends it. A circuit without a path simply has no map. When a new circuit joins the calendar, after its first race:
+
+```bash
+bun scripts/live-tracks.js --missing
+```
+
 If updates stop coming, the page says so: an amber note when the timing data is more than 30 seconds old, and a red one, with the last data dimmed and its time shown, when the connection to the site or the server's connection to F1 is lost. It reconnects by itself.
 
 ### Admin panel
@@ -416,6 +427,7 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 | `GET /results/:season/:weekend` | Public | Every session of one weekend with its classification. `:weekend` is the round number or the weekend key, for example `yas_marina` |
 | `GET /standings/:season?round=N` | Public | Drivers' and teams' standings after a round, the latest by default |
 | `GET /live` | Public | The live session as it stands: status (`idle`, `connecting`, `waiting`, `live`, `unavailable`), the scheduled and next sessions, and the timing view |
+| `GET /live/track/:key` | Public | A circuit's path for the estimated map, by Formula 1's circuit key; 404 when there is none |
 | `GET /live/stream` | Public | Server-Sent Events: a `snapshot` event, then `patch` events with what changed, and a `health` event every 5 seconds (feed connected, last feed message) |
 | `POST /admin/login`, `POST /admin/logout`, `GET /admin/me` | Admin session | Admin sign-in and status |
 | `POST /admin/change-password` | Admin | Change the password |
@@ -495,6 +507,7 @@ startprod.js            production entry point
 
 - Season schedules, results and standings from the [Jolpica F1 API](https://github.com/jolpica/jolpica-f1).
 - Practice and sprint qualifying classifications and team colours from [OpenF1](https://openf1.org).
+- Circuit paths for the Live map, from one race lap per circuit in [OpenF1](https://openf1.org)'s historical location data.
 - Track geometry from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT licence, included at [`server/data/seed/f1-circuits.LICENSE.md`](server/data/seed/f1-circuits.LICENSE.md).
 - Fallback track geometry from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, ODbL. The site shows this credit whenever such a track is in use.
 - Weather data from [meteoblue](https://www.meteoblue.com).

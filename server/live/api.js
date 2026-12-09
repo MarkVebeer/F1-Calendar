@@ -4,11 +4,13 @@
 //   GET /api/live/stream   Server-Sent Events: "snapshot" (the same as above) first and after any change of status,
 //                          then "patch" events with what changed ({ seq, updatedAt, ...fields, cars: { number: row } }).
 //                          A patch applies to the view of seq - 1; on a gap the page waits for a fresh snapshot.
+//   GET /api/live/track/:key  a circuit's path for the estimated map (server/live/tracks.json), by F1's circuit key.
 //
 // A process that does not run the background jobs (a new release during a deploy) has no service yet and
 // answers "starting"; the stream then retries until the release that runs it answers.
 
 const express = require('express');
+const { loadTracks } = require('./estimate');
 
 const HEARTBEAT_MS = 15 * 1000;
 const MAX_STREAMS = 5000;
@@ -23,6 +25,17 @@ function liveRouter({ getService }) {
     const service = getService();
     res.set('Cache-Control', 'no-store');
     res.json(service ? service.snapshot() : notStarted());
+  });
+
+  router.get('/live/track/:key', (req, res) => {
+    const track = Object.hasOwn(loadTracks(), req.params.key) ? loadTracks()[req.params.key] : null;
+    if (!track) {
+      res.status(404).json({ error: 'No map for this circuit' });
+      return;
+    }
+    // Paths change only with a new release.
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.json({ name: track.name, lapMs: track.lapMs, stepMs: track.stepMs, sectors: track.sectors, points: track.points });
   });
 
   router.get('/live/stream', (req, res) => {

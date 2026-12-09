@@ -641,3 +641,97 @@
     transition: opacity 300ms var(--ease-out);
   }
 }
+
+/* ---------- estimated map ---------- */
+
+.live-map-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.live-map-head .live-section-title {
+  margin: 0;
+}
+
+.live-map-note {
+  margin: 8px 0 0;
+  max-width: 68ch;
+  color: var(--text-2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.live-map-note strong {
+  color: var(--text);
+}
+
+.live-map {
+  margin: 16px 0 0;
+}
+
+.live-map svg {
+  display: block;
+  width: 100%;
+  max-height: 560px;
+}
+
+.live-map-track {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text-3) 40%, var(--surface));
+  stroke-width: 14;
+  stroke-linejoin: round;
+}
+
+.live-map-line {
+  stroke: var(--text);
+  stroke-width: 5;
+}
+
+.live-map-car circle {
+  fill: var(--team);
+  /* A ring in the card's colour keeps cars apart where they bunch up. */
+  stroke: var(--surface);
+  stroke-width: 4;
+}
+
+.live-map-car text {
+  fill: var(--text);
+  font-size: 24px;
+  font-weight: 650;
+  dominant-baseline: middle;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 6px;
+  stroke-linejoin: round;
+}
+
+/* Near the right edge the name sits on the car's left. */
+.live-map-car.is-flipped text {
+  text-anchor: end;
+  transform: translateX(-40px);
+}
+
+/* The map is drawn 1000 units wide; on a phone that makes text tiny, so it is drawn larger there. */
+@media (max-width: 640px) {
+  .live-map-car circle {
+    r: 18px;
+  }
+
+  .live-map-car text {
+    font-size: 40px;
+    stroke-width: 9px;
+    transform: translateX(8px);
+  }
+
+  .live-map-car.is-flipped text {
+    transform: translateX(-48px);
+  }
+}
+
+.live-map-caption {
+  margin-top: 8px;
+  min-height: 1.4em;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+}

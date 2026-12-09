@@ -8,7 +8,7 @@ const { connectFeed, SEPARATOR } = require('./feed');
 function snapshot() {
   return {
     SessionInfo: {
-      Meeting: { Name: 'Test Grand Prix', Circuit: { ShortName: 'Test Circuit' }, Country: { Name: 'Testland' } },
+      Meeting: { Name: 'Test Grand Prix', Circuit: { Key: 70, ShortName: 'Test Circuit' }, Country: { Name: 'Testland' } },
       Key: 1, Type: 'Race', Name: 'Race', StartDate: '2026-12-06T17:00:00', GmtOffset: '04:00:00', _kf: true
     },
     SessionStatus: { Status: 'Started' },
@@ -61,7 +61,7 @@ test('changes merge key by key, arrays by index, with _deleted and _kf handled',
 
 test('the view lists cars in running order with tyres, laps and flags', () => {
   const view = buildView(fromSnapshot(snapshot()));
-  expect(view.session).toMatchObject({ name: 'Race', kind: 'race', meeting: 'Test Grand Prix', startsAt: '2026-12-06T13:00:00.000Z' });
+  expect(view.session).toMatchObject({ name: 'Race', kind: 'race', meeting: 'Test Grand Prix', circuitKey: 70, startsAt: '2026-12-06T13:00:00.000Z' });
   expect(view.status).toBe('running');
   expect(view.track).toMatchObject({ flag: 'green' });
   expect(view.lap).toEqual({ current: 10, total: 58 });

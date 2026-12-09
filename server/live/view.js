@@ -58,6 +58,7 @@ function describeSession(state) {
     kind: sessionKind(info),
     meeting: text(info.Meeting?.Name),
     circuit: text(info.Meeting?.Circuit?.ShortName),
+    circuitKey: num(info.Meeting?.Circuit?.Key),
     country: text(info.Meeting?.Country?.Name),
     startsAt: sessionStartUtc(info)
   };

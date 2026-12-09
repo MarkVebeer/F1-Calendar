@@ -94,7 +94,7 @@ function SyncBar() {
     try {
       const response = await axios.post('/api/admin/sync')
       setState(response.data.status)
-      setStatus({ type: 'ok', text: 'The calendar is up to date.' })
+      setStatus({ type: 'ok', text: 'The calendar is up to date. Results and standings refresh in the background.' })
     } catch (error) {
       if (error?.response?.data?.status) setState(error.response.data.status)
       setStatus({ type: 'error', text: errorText(error, 'The calendar could not be refreshed.') })

@@ -4,6 +4,7 @@ const { runDiscordNotifications } = require('./discordWorker');
 const { runWeatherNotifications, runRaceDayWeatherNotifications } = require('./weatherWorker');
 const { trackSync } = require('./tracks/trackSync');
 const { refreshWeatherForecasts } = require('./weatherForecasts');
+const { syncResults } = require('./results/sync');
 
 async function refreshWeather() {
   try {
@@ -13,6 +14,18 @@ async function refreshWeather() {
     }
   } catch (error) {
     console.error('Weather forecast refresh failed:', error.message || error);
+  }
+}
+
+// Session results and standings. Each run asks only for what is due, so most runs make no requests.
+async function refreshResults() {
+  try {
+    const result = await syncResults();
+    if (result.sessions > 0 || result.standings > 0) {
+      console.log(`Results refreshed: ${result.sessions} sessions, ${result.standings} standings`);
+    }
+  } catch (error) {
+    console.error('Results sync failed, keeping the stored results:', error.message || error);
   }
 }
 
@@ -45,6 +58,9 @@ function startScheduler() {
   // Refresh the on-site weather forecasts every 3 hours
   cron.schedule('20 */3 * * *', refreshWeather);
 
+  // Look for new session results every 15 minutes, off the hour so it never meets the calendar sync
+  cron.schedule('5,20,35,50 * * * *', refreshResults);
+
   // Run Discord notifications check every minute
   cron.schedule('* * * * *', async () => {
     try {
@@ -60,6 +76,7 @@ function startScheduler() {
 }
 
 module.exports = {
+  refreshResults,
   refreshTracks,
   refreshWeather,
   startScheduler

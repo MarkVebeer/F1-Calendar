@@ -13,7 +13,8 @@ const crypto = require('crypto');
 const cookieParser = require('cookie-parser');
 const discord = require('./discordService');
 const { startDiscordPresence } = require('./discordPresence');
-const { refreshTracks, refreshWeather, startScheduler } = require('./scheduler');
+const { refreshResults, refreshTracks, refreshWeather, startScheduler } = require('./scheduler');
+const { resultsRouter } = require('./results/api');
 const { findTrackFile, loadRegistry } = require('./tracks/registry');
 const { syncCalendar, getSyncStatus } = require('./icsParser');
 const { runDiscordNotifications } = require('./discordWorker');
@@ -464,6 +465,8 @@ app.get('/api/admin/sync-status', requireAdmin, async (req, res) => {
 });
 
 app.post('/api/admin/sync', requireAdmin, async (req, res) => {
+  // Results can take a while to download, so they refresh in the background.
+  refreshResults();
   try {
     await syncCalendar();
     res.json({ message: 'Calendar synced successfully', status: await getSyncStatus() });
@@ -1029,9 +1032,12 @@ app.post('/api/admin/weather-debug', requireAdmin, async (req, res) => {
   }
 });
 
+// Session results and championship standings (server/results), read from the local database.
+app.use('/api', resultsRouter());
+
 if (IS_PRODUCTION && fs.existsSync(CLIENT_DIST_PATH)) {
   app.use(express.static(CLIENT_DIST_PATH));
-  // Every page (/, /discord, /admin) is the same app; it picks the page from the path.
+  // Every page (/, /results, /discord, /admin) is the same app; it picks the page from the path.
   app.get(/^\/(?!api).*/, (req, res) => {
     if (/^\/admin\/?$/.test(req.path)) {
       // Not linked anywhere and not for search results.
@@ -1082,6 +1088,7 @@ async function startJobs() {
   // Run in the background so a slow or unavailable data source cannot delay startup.
   refreshTracks();
   refreshWeather();
+  refreshResults();
 
   startDiscordPresence();
   console.log('Discord presence started');

@@ -66,6 +66,41 @@ const migrations = [
         days TEXT NOT NULL
       );
     `)
+  },
+  {
+    // Session results and championship standings, downloaded by a background job (server/results).
+    // results_cache keeps source documents the job reuses (season schedules, OpenF1 meeting lists);
+    // results_checks remembers when each item was last asked for, found or not, so nothing is polled too often.
+    id: 'races_003_results',
+    up: (tx) => tx.exec(`
+      CREATE TABLE IF NOT EXISTS results_sessions (
+        season INTEGER NOT NULL,
+        round INTEGER NOT NULL,
+        session TEXT NOT NULL,
+        source TEXT NOT NULL,
+        fetched_at TEXT NOT NULL,
+        rows TEXT NOT NULL,
+        PRIMARY KEY (season, round, session)
+      );
+      CREATE TABLE IF NOT EXISTS results_standings (
+        season INTEGER NOT NULL,
+        round INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        fetched_at TEXT NOT NULL,
+        rows TEXT NOT NULL,
+        PRIMARY KEY (season, round, kind)
+      );
+      CREATE TABLE IF NOT EXISTS results_cache (
+        key TEXT PRIMARY KEY,
+        fetched_at TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS results_checks (
+        key TEXT PRIMARY KEY,
+        checked_at TEXT NOT NULL,
+        found INTEGER NOT NULL
+      );
+    `)
   }
 ];
 
@@ -220,6 +255,8 @@ async function pruneWeatherForecasts(keepKeys) {
 }
 
 module.exports = {
+  // The connection itself, for modules that own their own tables in this database (server/results/store.js).
+  database: db,
   saveWeatherForecast,
   getWeatherForecasts,
   pruneWeatherForecasts,

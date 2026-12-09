@@ -43,6 +43,7 @@ The website, API, background jobs and Discord bot all run in a single [Bun](http
 
 **Live timing**
 - During every practice, qualifying, sprint and race, a **Live** page shows the timing tower as it happens: position, gap, interval, last and best laps, the tyre on each car and how many laps it has done, pit stops and places gained.
+- A tyre strategy chart with every car's stints (compound, new or used set, laps on it) and a list of pit stops with the tyres before and after.
 - The session's flag (green, yellow, Safety Car, VSC, red), the lap count or the session clock, the weather, and race control messages.
 - The server keeps one connection to Formula 1's public live timing feed and passes changes on to every visitor, so the number of visitors does not change what is asked of F1. It only connects from 15 minutes before a session until it is over.
 - Only the data anyone can read without an account is used. Car positions and telemetry need an F1 TV subscription, and this server never uses one.

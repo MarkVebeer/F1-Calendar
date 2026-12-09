@@ -11,13 +11,14 @@ import { ChangeMark, TeamDot } from './ResultsTables'
 import { useTheme } from './theme'
 import { useTimeZone } from './timezone'
 import { formatDay, formatTime, timeZoneLabel } from './format'
-import { applyPatch, carState, compound, gapText, intervalText, lapTone, progressLine, trackTone } from './liveModel'
+import { applyPatch, carState, compound, gapText, intervalText, lapTone, pitStops, progressLine, stintText, strategyLaps, trackTone } from './liveModel'
 
 // The Live page: the timing tower of the session that is on, from the server's own copy of F1's live timing
 // (server/live). The page loads the state as it stands, then follows the server's stream of changes. Outside a
 // session it says what comes next. Nothing here talks to F1 directly.
 
 const RACE_CONTROL_SHOWN = 6
+const PIT_STOPS_SHOWN = 8
 const RETRY_MS = 5000
 
 // ---------- data ----------
@@ -250,6 +251,129 @@ function TimingTower({ view }) {
   )
 }
 
+// Lap numbers along the strategy chart: every 10 laps, or every 5 in a short session.
+function lapTicks(total) {
+  const step = total > 30 ? 10 : 5
+  const ticks = []
+  // The last tick before the end gives way to the end label when they would crowd each other.
+  for (let lap = step; lap <= total - step * 0.6; lap += step) ticks.push(lap)
+  return ticks
+}
+
+// One bar per set of tyres, laps along the bottom: who stopped when, onto what. The letter on each bar says the
+// compound as well as its colour does; each row also reads out as a sentence for screen readers.
+function Strategy({ view }) {
+  const cars = view.order.map((number) => view.cars[number]).filter((car) => car?.stints?.length)
+  if (cars.length === 0) return null
+  const total = strategyLaps(view)
+  const isRace = view.session?.kind === 'race'
+  const current = isRace ? view.lap?.current : null
+  const used = [...new Set(cars.flatMap((car) => car.stints.map((stint) => compound(stint)?.key).filter(Boolean)))]
+  const at = (lap) => `${(lap / total) * 100}%`
+  return (
+    <section className="live-section" aria-labelledby="live-strategy-title">
+      <h2 id="live-strategy-title" className="live-section-title">{isRace ? 'Tyre strategy' : 'Tyres used'}</h2>
+      <div className="stint-chart" style={{ '--laps': total }}>
+        <div className="stint-axis" aria-hidden="true">
+          <span className="stint-axis-label">Lap</span>
+          <span className="stint-axis-track">
+            {lapTicks(total).map((lap) => <span key={lap} className="stint-tick" style={{ left: at(lap) }}>{lap}</span>)}
+            <span className="stint-tick stint-tick--end" style={{ left: '100%' }}>{total}</span>
+          </span>
+        </div>
+        <ul className="stint-rows">
+          {cars.map((car) => (
+            <li key={car.number} className="stint-row">
+              <span className="stint-driver" aria-hidden="true">
+                <TeamDot team={{ colour: car.colour }} />
+                {car.code}
+              </span>
+              <span className="stint-track" aria-hidden="true">
+                {current ? <span className="stint-now" style={{ left: at(current) }} /> : null}
+                {car.stints.map((stint, index) => {
+                  const known = compound(stint)
+                  if (stint.laps === 0) return null
+                  return (
+                    <span
+                      key={index}
+                      className={`stint-bar tyre--${known?.key || 'unknown'}${stint.fresh ? '' : ' stint-bar--used'}`}
+                      style={{ left: at(stint.fromLap - 1), width: at(stint.laps) }}
+                      title={`${car.code} · ${stintText(stint)}`}
+                    >
+                      {stint.laps / total >= 0.06 && <span className="stint-letter">{known?.letter || '?'}</span>}
+                    </span>
+                  )
+                })}
+              </span>
+              <span className="sr-only">{car.first} {car.last}: {car.stints.map(stintText).join(', ')}.</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="timing-key live-key">
+        {used.map((key) => {
+          const known = compound({ compound: key.toUpperCase() })
+          return (
+            <span key={key}><span className={`tyre-badge tyre--${key}`} aria-hidden="true">{known.letter}</span> {known.name}</span>
+          )
+        })}
+        <span><span className="stint-key-used" aria-hidden="true" /> used set</span>
+        {current ? <span><span className="stint-key-now" aria-hidden="true" /> lap {current}</span> : null}
+      </p>
+    </section>
+  )
+}
+
+function PitStops({ view }) {
+  const [all, setAll] = useState(false)
+  if (view.session?.kind !== 'race') return null
+  const stops = pitStops(view)
+  const shown = all ? stops : stops.slice(0, PIT_STOPS_SHOWN)
+  return (
+    <section className="live-section" aria-labelledby="live-pits-title">
+      <h2 id="live-pits-title" className="live-section-title">Pit stops</h2>
+      {stops.length === 0 ? (
+        <p className="live-empty">No pit stops yet.</p>
+      ) : (
+        <ol className="pit-list">
+          {shown.map((stop) => (
+            <li key={stop.key} className="pit-item">
+              <span className="pit-lap">Lap {stop.lap}</span>
+              <span className="pit-driver">
+                <TeamDot team={{ colour: stop.car.colour }} />
+                {stop.car.last || stop.car.code}
+              </span>
+              <span className="pit-change">
+                <PitTyre tyre={stop.from} />
+                <span aria-hidden="true" className="pit-arrow">→</span>
+                <span className="sr-only"> to </span>
+                <PitTyre tyre={stop.to} />
+                {!stop.fresh && <span className="pit-used">used</span>}
+              </span>
+              <span className="pit-count">{stop.stop === 1 ? '1st stop' : stop.stop === 2 ? '2nd stop' : stop.stop === 3 ? '3rd stop' : `${stop.stop}th stop`}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {stops.length > PIT_STOPS_SHOWN && (
+        <button type="button" className="text-button live-more" onClick={() => setAll((value) => !value)}>
+          {all ? 'Show fewer' : `Show all ${stops.length}`}
+        </button>
+      )}
+    </section>
+  )
+}
+
+function PitTyre({ tyre }) {
+  if (!tyre) return <span className="t-none">?</span>
+  return (
+    <>
+      <span className={`tyre-badge tyre--${tyre.key}`} aria-hidden="true">{tyre.letter}</span>
+      <span className="sr-only">{tyre.name}</span>
+    </>
+  )
+}
+
 function RaceControl({ messages, timeZone }) {
   const [all, setAll] = useState(false)
   if (!messages?.length) return null
@@ -272,7 +396,7 @@ function RaceControl({ messages, timeZone }) {
         ))}
       </ol>
       {messages.length > RACE_CONTROL_SHOWN && (
-        <button type="button" className="button button--small live-more" onClick={() => setAll((value) => !value)}>
+        <button type="button" className="text-button live-more" onClick={() => setAll((value) => !value)}>
           {all ? 'Show fewer' : `Show all ${messages.length}`}
         </button>
       )}
@@ -377,7 +501,11 @@ export default function Live() {
           <div className="live-layout">
             <SessionHeader view={view} nowMs={nowMs} connection={connection} />
             <TimingTower view={view} />
-            <RaceControl messages={view.raceControl} timeZone={timeZone} />
+            <Strategy view={view} />
+            <div className="live-columns">
+              <PitStops view={view} />
+              <RaceControl messages={view.raceControl} timeZone={timeZone} />
+            </div>
           </div>
         )}
       </main>

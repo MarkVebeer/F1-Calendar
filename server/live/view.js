@@ -129,6 +129,29 @@ function describeTyre(app) {
   };
 }
 
+// Every set the car has run this session, in order: { compound, fresh, laps, fromLap, toLap, ageAtStart }.
+// The feed counts a set's laps in TotalLaps from its first use, so a used set starts at StartLaps; the laps of
+// this stint are the difference. The first stint starts on lap 1, each next one where the last ended.
+function describeStints(app) {
+  let lapsBefore = 0;
+  return list(app?.Stints).map((stint) => {
+    const compound = text(stint.Compound);
+    const total = num(stint.TotalLaps) ?? 0;
+    const ageAtStart = num(stint.StartLaps) ?? 0;
+    const laps = Math.max(0, total - ageAtStart);
+    const described = {
+      compound: compound && compound !== 'UNKNOWN' ? compound : null,
+      fresh: bool(stint.New),
+      laps,
+      fromLap: lapsBefore + 1,
+      toLap: lapsBefore + laps,
+      ageAtStart
+    };
+    lapsBefore += laps;
+    return described;
+  });
+}
+
 function describeCar(number, driver, timing, app, kind, part) {
   const index = part ? part - 1 : null;
   const stats = index !== null ? list(timing?.Stats)[index] : null;
@@ -150,6 +173,7 @@ function describeCar(number, driver, timing, app, kind, part) {
     pits: num(timing?.NumberOfPitStops),
     grid: kind === 'race' ? num(app?.GridPos) : null,
     tyre: describeTyre(app),
+    stints: describeStints(app),
     inPit: bool(timing?.InPit),
     pitOut: bool(timing?.PitOut),
     retired: bool(timing?.Retired),

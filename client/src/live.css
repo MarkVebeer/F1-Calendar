@@ -217,18 +217,26 @@
   color: var(--text);
 }
 
-.tyre--soft { --tyre: #e8352f; }
-.tyre--medium { --tyre: #f2c230; }
-.tyre--hard { --tyre: #d9dce1; }
-.tyre--intermediate { --tyre: #3fb34f; }
-.tyre--wet { --tyre: #2f7de1; }
+/* Compound colours follow the F1 convention (soft red, medium yellow, hard white, intermediate green, wet blue),
+   stepped per theme so each holds up against its surface. Hard stays grey by convention, and every bar and badge
+   also carries the compound's letter, so colour is never the only cue. */
+.tyre--soft { --tyre: #e8352f; --tyre-ink: #ffffff; }
+.tyre--medium { --tyre: #f2c230; --tyre-ink: #111317; }
+.tyre--hard { --tyre: #d9dce1; --tyre-ink: #111317; }
+.tyre--intermediate { --tyre: #3fb34f; --tyre-ink: #111317; }
+.tyre--wet { --tyre: #2f7de1; --tyre-ink: #ffffff; }
+.tyre--unknown { --tyre: var(--text-3); --tyre-ink: var(--bg); }
 
-:root[data-theme="light"] .tyre--hard { --tyre: #9aa1ab; }
-:root[data-theme="light"] .tyre--medium { --tyre: #d9a400; }
+:root[data-theme="light"] .tyre--soft { --tyre: #e0302a; }
+:root[data-theme="light"] .tyre--medium { --tyre: #bf8f00; --tyre-ink: #ffffff; }
+:root[data-theme="light"] .tyre--hard { --tyre: #858c96; --tyre-ink: #ffffff; }
+:root[data-theme="light"] .tyre--intermediate { --tyre: #2c8f3c; --tyre-ink: #ffffff; }
 
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .tyre--hard { --tyre: #9aa1ab; }
-  :root:not([data-theme="dark"]) .tyre--medium { --tyre: #d9a400; }
+  :root:not([data-theme="dark"]) .tyre--soft { --tyre: #e0302a; }
+  :root:not([data-theme="dark"]) .tyre--medium { --tyre: #bf8f00; --tyre-ink: #ffffff; }
+  :root:not([data-theme="dark"]) .tyre--hard { --tyre: #858c96; --tyre-ink: #ffffff; }
+  :root:not([data-theme="dark"]) .tyre--intermediate { --tyre: #2c8f3c; --tyre-ink: #ffffff; }
 }
 
 .tyre-laps {
@@ -271,6 +279,206 @@
   .live-table .col-xwide {
     display: table-cell;
   }
+}
+
+/* ---------- tyre strategy ---------- */
+
+.stint-chart {
+  --driver-col: 3.5em;
+  display: grid;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stint-axis,
+.stint-row {
+  display: grid;
+  grid-template-columns: var(--driver-col) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.stint-axis {
+  font-size: 0.6875rem;
+  color: var(--text-3);
+}
+
+.stint-axis-label {
+  font-weight: 600;
+}
+
+.stint-axis-track {
+  position: relative;
+  height: 1.2em;
+  margin-right: 1em;
+}
+
+.stint-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.stint-rows {
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.stint-driver {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.stint-track {
+  position: relative;
+  height: 20px;
+  margin-right: 1em;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+
+/* Each set as a bar along the laps, with a 2px gap where the car stopped. */
+.stint-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  min-width: 3px;
+  border-right: 2px solid var(--surface);
+  border-radius: 4px;
+  background: var(--tyre);
+  overflow: hidden;
+}
+
+/* A used set is drawn lighter, with its compound colour as the edge. */
+.stint-bar--used {
+  background: color-mix(in srgb, var(--tyre) 45%, var(--surface));
+  box-shadow: inset 0 0 0 2px var(--tyre);
+}
+
+.stint-letter {
+  font-size: 0.625rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--tyre-ink);
+}
+
+.stint-bar--used .stint-letter {
+  color: var(--text);
+}
+
+.stint-now {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  z-index: 1;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  border-radius: 1px;
+  opacity: 0.55;
+}
+
+.stint-key-used {
+  display: inline-block;
+  width: 18px;
+  height: 10px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-3) 35%, var(--surface));
+  box-shadow: inset 0 0 0 2px var(--text-3);
+}
+
+.stint-key-now {
+  display: inline-block;
+  width: 2px;
+  height: 12px;
+  background: var(--text);
+  opacity: 0.55;
+}
+
+/* ---------- pit stops and race control, side by side when there is room ---------- */
+
+.live-columns {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .live-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.live-empty {
+  color: var(--text-2);
+}
+
+.pit-list {
+  list-style: none;
+  display: grid;
+}
+
+.pit-item {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr) auto;
+  grid-template-areas:
+    "lap driver change"
+    "lap count change";
+  gap: 0 12px;
+  align-items: center;
+  padding: 10px 0;
+  font-size: 0.875rem;
+}
+
+.pit-item + .pit-item {
+  border-top: 1px solid var(--line);
+}
+
+.pit-lap {
+  grid-area: lap;
+  align-self: start;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.pit-driver {
+  grid-area: driver;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.pit-count {
+  grid-area: count;
+  padding-left: 16px;
+  font-size: 0.75rem;
+  color: var(--text-3);
+}
+
+.pit-change {
+  grid-area: change;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pit-arrow {
+  color: var(--text-3);
+}
+
+.pit-used {
+  font-size: 0.75rem;
+  color: var(--text-2);
 }
 
 /* ---------- race control ---------- */
@@ -340,6 +548,7 @@
 
 .live-more {
   justify-self: start;
+  margin-left: -6px;
 }
 
 /* ---------- outside a session ---------- */

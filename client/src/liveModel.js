@@ -100,3 +100,41 @@ export function trackTone(track) {
   if (track.flag === 'red') return 'red'
   return 'caution'
 }
+
+// ---------- strategy ----------
+
+// The laps the strategy chart spans: the race distance when known, otherwise as far as any car has gone.
+export function strategyLaps(view) {
+  const run = Math.max(0, ...Object.values(view?.cars || {}).flatMap((car) => (car.stints || []).map((stint) => stint.toLap)))
+  const total = view?.session?.kind === 'race' ? view?.lap?.total || 0 : 0
+  return Math.max(total, run, 1)
+}
+
+// One sentence per car for screen readers and the bar titles: "Soft laps 1–14 (used), Medium laps 15–34".
+export function stintText(stint) {
+  const name = compound(stint)?.name || 'Unknown tyre'
+  const range = stint.laps === 0 ? 'no laps yet' : stint.laps === 1 ? `lap ${stint.fromLap}` : `laps ${stint.fromLap}–${stint.toLap}`
+  return `${name} ${range}${stint.fresh ? '' : ' (used set)'}`
+}
+
+// Every pit stop so far, newest first: a stop ends one stint and starts the next. lap is the in-lap.
+export function pitStops(view) {
+  const stops = []
+  for (const number of view?.order || []) {
+    const car = view.cars[number]
+    const stints = car?.stints || []
+    for (let index = 1; index < stints.length; index += 1) {
+      stops.push({
+        key: `${number}-${index}`,
+        car,
+        lap: stints[index - 1].toLap,
+        stop: index,
+        from: compound(stints[index - 1]),
+        to: compound(stints[index]),
+        fresh: stints[index].fresh
+      })
+    }
+  }
+  const place = new Map((view?.order || []).map((number, index) => [number, index]))
+  return stops.sort((a, b) => b.lap - a.lap || place.get(a.car.number) - place.get(b.car.number))
+}

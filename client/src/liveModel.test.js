@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { applyPatch, carState, clockRemainingMs, compound, formatClock, gapText, intervalText, progressLine } from './liveModel'
+import { applyPatch, carState, clockRemainingMs, compound, formatClock, gapText, intervalText, pitStops, progressLine, stintText, strategyLaps } from './liveModel'
 
 const live = {
   status: 'live',
@@ -45,4 +45,25 @@ test('tyres, states and the heading figure', () => {
   expect(progressLine({ session: { kind: 'race' }, lap: { current: 12, total: 58 } }, 0)).toEqual({ label: 'Lap', value: '12 / 58' })
   expect(progressLine({ session: { kind: 'qualifying' }, part: 2, clock: { remainingMs: 300_000, running: false } }, 0))
     .toEqual({ label: 'Q2 · Remaining', value: '05:00' })
+})
+
+test('pit stops come from where one stint ends and the next begins, newest first', () => {
+  const view = {
+    session: { kind: 'race' },
+    lap: { current: 40, total: 58 },
+    order: ['3', '81'],
+    cars: {
+      3: { number: '3', stints: [{ compound: 'SOFT', fresh: false, laps: 14, fromLap: 1, toLap: 14 }, { compound: 'MEDIUM', fresh: true, laps: 20, fromLap: 15, toLap: 34 }, { compound: 'SOFT', fresh: true, laps: 6, fromLap: 35, toLap: 40 }] },
+      81: { number: '81', stints: [{ compound: 'SOFT', fresh: false, laps: 34, fromLap: 1, toLap: 34 }, { compound: 'MEDIUM', fresh: true, laps: 6, fromLap: 35, toLap: 40 }] }
+    }
+  }
+  expect(pitStops(view).map((stop) => [stop.car.number, stop.lap, stop.from.letter, stop.to.letter, stop.stop])).toEqual([
+    ['3', 34, 'M', 'S', 2],
+    ['81', 34, 'S', 'M', 1],
+    ['3', 14, 'S', 'M', 1]
+  ])
+  expect(strategyLaps(view)).toBe(58)
+  expect(strategyLaps({ ...view, session: { kind: 'practice' } })).toBe(40)
+  expect(stintText(view.cars[3].stints[0])).toBe('Soft laps 1–14 (used set)')
+  expect(stintText({ compound: 'HARD', fresh: true, laps: 1, fromLap: 41, toLap: 41 })).toBe('Hard lap 41')
 })

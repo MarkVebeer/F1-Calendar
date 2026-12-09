@@ -77,6 +77,26 @@ test('the view lists cars in running order with tyres, laps and flags', () => {
   expect(view.raceControl[0]).toMatchObject({ at: '2026-12-06T13:01:00.000Z', flag: 'GREEN' });
 });
 
+test('stints run on from each other, counting only the laps of this stint on a used set', () => {
+  const state = fromSnapshot({
+    TimingData: { Lines: { 3: { Position: '1' } } },
+    TimingAppData: {
+      Lines: {
+        3: { Stints: [
+          { Compound: 'SOFT', New: 'false', TotalLaps: 17, StartLaps: 3 },
+          { Compound: 'MEDIUM', New: 'true', TotalLaps: 20, StartLaps: 0 },
+          { Compound: 'UNKNOWN', New: 'true', TotalLaps: 4 }
+        ] }
+      }
+    }
+  });
+  expect(buildView(state).cars[3].stints).toEqual([
+    { compound: 'SOFT', fresh: false, laps: 14, fromLap: 1, toLap: 14, ageAtStart: 3 },
+    { compound: 'MEDIUM', fresh: true, laps: 20, fromLap: 15, toLap: 34, ageAtStart: 0 },
+    { compound: null, fresh: true, laps: 4, fromLap: 35, toLap: 38, ageAtStart: 0 }
+  ]);
+});
+
 test('qualifying reads gaps and best laps from the running part', () => {
   const state = fromSnapshot({
     SessionInfo: { Type: 'Qualifying', Name: 'Qualifying' },

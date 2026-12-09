@@ -4,7 +4,7 @@ import App from './App.jsx'
 import './index.css'
 import { takeTokenFromAddress } from './f1tv'
 
-// Before anything renders: an F1 TV sign-in the Connect bookmark put after the # leaves the address at once.
+// Before anything renders: an F1 TV sign-in the connect script put after the # leaves the address at once.
 takeTokenFromAddress()
 // The same when only the # changes on a page that is already open.
 window.addEventListener('hashchange', takeTokenFromAddress)

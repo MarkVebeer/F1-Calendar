@@ -743,7 +743,7 @@
   font-size: inherit;
 }
 
-/* The arrival note after the Connect bookmark: a plain confirmation, with a close button. */
+/* The arrival note after the connect script: a plain confirmation, with a close button. */
 .live-freshness--ok-note {
   background: var(--live-bg);
   color: var(--text);
@@ -807,11 +807,33 @@
   font-weight: 650;
 }
 
-.f1tv-bookmarklet {
-  display: flex;
-  width: fit-content;
-  margin: 8px 0 0;
-  cursor: grab;
+.f1tv-script {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.f1tv-script .button {
+  justify-self: start;
+}
+
+.f1tv-script-code {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--surface-2);
+  color: var(--text);
+  font: 0.75rem/1.5 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  white-space: pre;
+  user-select: all;
+}
+
+.f1tv-script-code:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .f1tv-more summary {

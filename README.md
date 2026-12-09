@@ -340,12 +340,12 @@ bun scripts/live-tracks.js --missing
 
 Car positions and car data need an F1 TV subscription. The server never has one and never passes such data on; each visitor can connect their own, and it stays in their browser:
 
-1. The F1 TV sheet on the Live page offers a bookmark ("Connect F1 TV") to drag to the bookmarks bar.
-2. The visitor signs in to F1 TV on formula1.com and clicks the bookmark there. It reads their sign-in token from the `login-session` cookie and opens `/live#f1tv=<token>`. The part after the `#` is never sent to a server.
+1. The F1 TV sheet on the Live page shows a short script, in full, with a Copy button.
+2. The visitor signs in to F1 TV on a computer, opens the browser's developer console there and pastes the script. It reads their sign-in token from the `login-session` cookie and opens `/live#f1tv=<token>`. The part after the `#` is never sent to a server.
 3. Before the app renders, the page takes the token out of the address and keeps it in `localStorage`.
 4. While a session is shown, the page connects from the browser to Formula 1's live timing with that token and subscribes to `Position.z` and `CarData.z` only. Positions are played 1.5 seconds behind so they move smoothly.
 
-No password is ever asked for. Without bookmarks (on a phone, say), the sheet accepts the cookie's value pasted in. Disconnecting removes the token from the browser. The code is in `client/src/f1tv.js` (token) and `client/src/f1tvFeed.js` (connection).
+No password is ever asked for. The sheet also accepts the cookie's value pasted in. Disconnecting removes the token from the browser. The code is in `client/src/f1tv.js` (token) and `client/src/f1tvFeed.js` (connection).
 
 Whether Formula 1 accepts the token from a browser this way (as `access_token` on the WebSocket address) is checked by connecting, not known in advance. If it does not, the page says so and keeps showing the estimated map.
 

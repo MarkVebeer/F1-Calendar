@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { deflateRawSync } from 'node:zlib'
-import { bookmarkletCode, isExpired, parseToken, tokenInfo } from './f1tv'
+import { connectScript, isExpired, parseToken, tokenInfo } from './f1tv'
 import { connectF1tv, createPositionBuffer, inflateTopic, latestCarData, positionSamples } from './f1tvFeed'
 
 const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -19,14 +19,30 @@ test('the token is read from what a visitor pastes, in any of the forms the sign
   expect(isExpired(token, Date.parse('2034-01-01'))).toBe(true)
 })
 
-test('the bookmark only runs on formula1.com and sends the token to the Live page after the #', () => {
-  const code = bookmarkletCode('http://localhost:3001/live')
-  expect(code.startsWith('javascript:')).toBe(true)
-  const script = decodeURIComponent(code.slice('javascript:'.length))
-  expect(script).toContain('com$/.test(location.hostname)')
-  expect(script).toContain(`location.href="http://localhost:3001/live"+'#f1tv='+encodeURIComponent(t)`)
+test('the connect script only runs on formula1.com and sends the token to the Live page after the #', () => {
+  const script = connectScript('http://localhost:3001/live')
+  expect(script).toContain(String.raw`/(^|\.)formula1\.com$/.test(location.hostname)`)
+  expect(script).toContain(`location.href = "http://localhost:3001/live" + '#f1tv=' + encodeURIComponent(token);`)
   // Nothing else is fetched or sent.
-  expect(script).not.toMatch(/fetch|XMLHttpRequest|sendBeacon|new Image/)
+  expect(script).not.toMatch(/fetch|XMLHttpRequest|sendBeacon|new Image|WebSocket/)
+
+  // Run on F1 TV with a signed-in cookie, it opens the Live page with the token after the #.
+  const page = { location: { hostname: 'f1tv.formula1.com', href: 'https://f1tv.formula1.com/' } }
+  const document = { cookie: `other=1; login-session=${encodeURIComponent(JSON.stringify({ data: { subscriptionToken: token } }))}` }
+  new Function('location', 'document', 'console', script)(page.location, document, console)
+  expect(page.location.href).toBe(`http://localhost:3001/live#f1tv=${encodeURIComponent(token)}`)
+
+  // Elsewhere it does nothing.
+  const elsewhere = { hostname: 'example.com', href: 'https://example.com/' }
+  const warnings = []
+  new Function('location', 'document', 'console', script)(elsewhere, document, { warn: (text) => warnings.push(text) })
+  expect(elsewhere.href).toBe('https://example.com/')
+  expect(warnings).toHaveLength(1)
+
+  // A look-alike host is not formula1.com.
+  const lookalike = { hostname: 'f1tv-formula1xcom.example', href: 'https://f1tv-formula1xcom.example/' }
+  new Function('location', 'document', 'console', script)(lookalike, document, { warn() {} })
+  expect(lookalike.href).toBe('https://f1tv-formula1xcom.example/')
 })
 
 test('car positions and car data are decoded from the deflated topics', async () => {

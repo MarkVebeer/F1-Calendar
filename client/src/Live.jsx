@@ -546,7 +546,7 @@ export default function Live() {
   const [timeZone, changeTimeZone] = useTimeZone()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [f1tvOpen, setF1tvOpen] = useState(false)
-  // Said once, right after the Connect bookmark brought the visitor back.
+  // Said once, right after the connect script brought the visitor back.
   const [arrival, setArrival] = useState(takeArrival)
   useEffect(() => onArrival(() => setArrival(takeArrival())), [])
   const { live, connection, health, lastEventAt, retry } = useLive()
@@ -589,7 +589,7 @@ export default function Live() {
             <p>
               {arrival === 'connected'
                 ? <><strong>F1 TV connected in this browser.</strong> Car positions and car data appear while a session is on.</>
-                : <><strong>That F1 TV sign-in could not be read.</strong> Sign in to F1 TV again and click the bookmark, or paste it instead.</>}
+                : <><strong>That F1 TV sign-in could not be read.</strong> Sign in to F1 TV again and run the script there, or paste your sign-in instead.</>}
             </p>
             <button type="button" className="icon-button" onClick={() => { dismissArrival(); setArrival(null) }} aria-label="Dismiss">
               <CloseIcon size={18} />

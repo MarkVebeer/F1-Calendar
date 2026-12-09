@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { CloseIcon } from './icons'
 import { formatDay } from './format'
-import { bookmarkletCode, forgetToken, parseToken, saveToken, tokenInfo } from './f1tv'
+import { connectScript, forgetToken, parseToken, saveToken, tokenInfo } from './f1tv'
 
 // What the page can say about its F1 TV connection, from useF1tv's status.
 export const F1TV_STATUS = {
@@ -12,29 +12,31 @@ export const F1TV_STATUS = {
   rejected: 'Formula 1 did not accept your F1 TV sign-in; it may have run out. Connect again.'
 }
 
-// The bookmark the visitor drags to their bookmarks bar. Its address is set on the element directly: it is a
-// javascript: link, which React will not render from props.
-function BookmarkletLink() {
-  const link = useRef(null)
-  useEffect(() => {
-    link.current?.setAttribute('href', bookmarkletCode(`${window.location.origin}/live`))
-  }, [])
-  const [hint, setHint] = useState(false)
+// The script the visitor copies, shown in full so they can read what they paste, with a button that copies it.
+function ConnectScript() {
+  const script = useMemo(() => connectScript(`${window.location.origin}/live`), [])
+  const code = useRef(null)
+  const [copied, setCopied] = useState(null)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(script)
+      setCopied('Copied.')
+    } catch {
+      // No clipboard access: select the script so Ctrl+C (or Cmd+C) copies it.
+      const range = document.createRange()
+      range.selectNodeContents(code.current)
+      const selection = window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      setCopied('Selected: press Ctrl+C (Cmd+C on a Mac) to copy it.')
+    }
+  }
   return (
-    <>
-      <a
-        ref={link}
-        className="button f1tv-bookmarklet"
-        draggable="true"
-        onClick={(event) => {
-          event.preventDefault()
-          setHint(true)
-        }}
-      >
-        Connect F1 TV
-      </a>
-      {hint && <p className="setting-hint" role="status">Drag the button to your bookmarks bar; clicking it here does nothing.</p>}
-    </>
+    <div className="f1tv-script">
+      <button type="button" className="button button--small" onClick={copy}>Copy script</button>
+      {copied && <p className="setting-hint" role="status">{copied}</p>}
+      <pre className="f1tv-script-code" tabIndex={0} aria-label="The connect script"><code ref={code}>{script}</code></pre>
+    </div>
   )
 }
 
@@ -108,14 +110,22 @@ export default function F1tvSheet({ token, status, timeZone, onClose }) {
             </p>
             <ol className="f1tv-steps">
               <li>
-                Drag this button to your bookmarks bar:
-                <BookmarkletLink />
+                Copy this script. It is short, so you can read what it does first:
+                <ConnectScript />
               </li>
               <li>
-                Open <a href="https://f1tv.formula1.com" target="_blank" rel="noreferrer">F1 TV</a> and sign in there,
-                if you are not signed in already.
+                Open <a href="https://f1tv.formula1.com" target="_blank" rel="noreferrer">F1 TV</a> on a computer and sign
+                in there, if you are not signed in already.
               </li>
-              <li>On that page, click the bookmark. It brings you back here, connected.</li>
+              <li>
+                On F1 TV, open the browser’s console: press F12 and choose Console (Cmd+Option+J in Chrome on a Mac,
+                Cmd+Option+C in Safari once its developer menu is on).
+              </li>
+              <li>
+                Paste the script and press Enter. Chrome and Edge first ask you to type “allow pasting”: a fair warning,
+                as you should only paste code you can read.
+              </li>
+              <li>It brings you back here, connected.</li>
             </ol>
           </section>
         )}
@@ -123,7 +133,7 @@ export default function F1tvSheet({ token, status, timeZone, onClose }) {
         <section className="setting">
           <h3 className="setting-title">Your sign-in stays in this browser</h3>
           <p className="setting-hint">
-            This site’s server never receives it. The bookmark puts it after the # in the address, a part browsers never
+            This site’s server never receives it. The script puts it after the # in the address, a part browsers never
             send to a server, and this page then connects to Formula 1 directly. Only your F1 TV sign-in is read, never
             your password. Use it with your own account only. This is unofficial and may stop working if Formula 1
             changes its site.
@@ -132,7 +142,7 @@ export default function F1tvSheet({ token, status, timeZone, onClose }) {
 
         {!token && (
           <details className="f1tv-more">
-            <summary>No bookmarks bar? Paste instead</summary>
+            <summary>Or paste your sign-in instead</summary>
             <p className="setting-hint">
               On a computer where you are signed in to F1 TV, open the browser’s developer tools on formula1.com, find
               the cookie named login-session (Application, then Cookies) and copy its value here.

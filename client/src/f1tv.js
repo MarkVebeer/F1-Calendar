@@ -1,8 +1,8 @@
 // The visitor's own F1 TV sign-in, kept in this browser only.
 //
-// This site's server never sees it. A bookmark run on formula1.com reads the visitor's sign-in token there and
-// opens the Live page with the token after the # in the address (#f1tv=…): browsers never send that part to a
-// server, and the page takes it out of the address before anything else runs. The token is then kept in this
+// This site's server never sees it. A short script the visitor pastes into the browser's console on F1 TV reads
+// their sign-in token there and opens the Live page with the token after the # in the address (#f1tv=…):
+// browsers never send that part to a server, and the page takes it out of the address before anything else runs. The token is then kept in this
 // browser's storage and used for one thing: the page's own connection to Formula 1's live timing, for the car
 // positions and car data that need an F1 TV subscription. Nothing here asks for or sees a password.
 
@@ -99,7 +99,7 @@ export function forgetToken() {
   window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: null }))
 }
 
-// Runs once, before the app renders: takes a token the bookmark put after the # and removes it from the
+// Runs once, before the app renders: takes a token the connect script put after the # and removes it from the
 // address at once, so it is not left in the address bar, the history or a copied link.
 export function takeTokenFromAddress() {
   if (!window.location.hash.startsWith(HASH_PREFIX)) return
@@ -120,13 +120,13 @@ export function takeTokenFromAddress() {
   window.dispatchEvent(new CustomEvent(ARRIVAL_EVENT))
 }
 
-// Calls back when the bookmark brings a token to a page that is already open.
+// Calls back when the connect script brings a token to a page that is already open.
 export function onArrival(callback) {
   window.addEventListener(ARRIVAL_EVENT, callback)
   return () => window.removeEventListener(ARRIVAL_EVENT, callback)
 }
 
-// 'connected' or 'invalid' once after the bookmark brought the visitor here, otherwise null. Read once per
+// 'connected' or 'invalid' once after the connect script brought the visitor here, otherwise null. Read once per
 // arrival and then remembered for this page, so asking again (React does, in development) gives the same answer.
 let arrivalSeen = null
 export function takeArrival() {
@@ -166,17 +166,25 @@ export function useF1tvToken() {
   return token
 }
 
-// The bookmark: run on formula1.com, it reads the visitor's sign-in token there and opens `liveUrl` with it
-// after the #. It sends the token nowhere else.
-export function bookmarkletCode(liveUrl) {
-  const target = JSON.stringify(liveUrl)
-  const script = `(()=>{
-if(!/(^|\\.)formula1\\.com$/.test(location.hostname)){alert('Open formula1.com, sign in to F1 TV there, then click this bookmark on that page.');return}
-const c=document.cookie.split('; ').find(x=>x.indexOf('login-session=')===0);
-let t='';
-try{t=JSON.parse(decodeURIComponent(c.slice(14))).data.subscriptionToken||''}catch(e){}
-if(!t){alert('No F1 TV sign-in found on this page. Sign in to F1 TV, then click this bookmark again. If you are signed in, use “Paste instead” on the F1 Calendar Live page.');return}
-location.href=${target}+'#f1tv='+encodeURIComponent(t)
-})()`
-  return `javascript:${encodeURIComponent(script.replace(/\n/g, ''))}`
+// The script the visitor pastes into the developer tools console on F1 TV: it reads their sign-in token there
+// and opens `liveUrl` with it after the #. It is short and readable on purpose, so anyone can see that it
+// sends the token nowhere else.
+export function connectScript(liveUrl) {
+  return `// F1 Calendar: connect F1 TV in this browser. Reads your F1 TV sign-in on this page
+// and opens the F1 Calendar Live page with it. It sends it nowhere else.
+(() => {
+  if (!/(^|\\.)formula1\\.com$/.test(location.hostname)) {
+    return console.warn('Run this on f1tv.formula1.com, signed in to F1 TV.');
+  }
+  const cookie = document.cookie.split('; ').find((part) => part.startsWith('login-session='));
+  let token = '';
+  try {
+    token = JSON.parse(decodeURIComponent(cookie.slice('login-session='.length))).data.subscriptionToken || '';
+  } catch {}
+  if (!token) {
+    return console.warn('No F1 TV sign-in found. Sign in to F1 TV on this page, then run this again.');
+  }
+  location.href = ${JSON.stringify(liveUrl)} + '#f1tv=' + encodeURIComponent(token);
+})();
+`
 }

@@ -713,6 +713,33 @@
   white-space: nowrap;
 }
 
+.tm-stint-sub {
+  display: block;
+  margin: 2px 0 0 24px;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.tm-stint-sub:empty {
+  display: none;
+}
+
+/* Three laps on a phone scroll sideways under a turn column that stays put. */
+.tm-corner-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding-right: 8px;
+  background: var(--surface);
+}
+
+/* Three laps share the 288px of the side panel. */
+.tm-sector-table th + th,
+.tm-sector-table td {
+  padding-left: 8px;
+}
+
 .tm-sector-table tbody .t-name {
   font-weight: 500;
   color: var(--text-2);

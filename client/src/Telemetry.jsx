@@ -353,9 +353,9 @@ const SECTOR_ROWS = [
   ['time', 'Lap', (item) => item.trace?.time ?? item.row?.time]
 ]
 const TRAP_ROWS = [
-  ['i1', 'Intermediate 1', (item) => item.row?.i1],
-  ['i2', 'Intermediate 2', (item) => item.row?.i2],
-  ['st', 'Speed trap', (item) => item.row?.st]
+  ['i1', <abbr key="i1" title="Intermediate 1">I1</abbr>, (item) => item.row?.i1],
+  ['i2', <abbr key="i2" title="Intermediate 2">I2</abbr>, (item) => item.row?.i2],
+  ['st', 'Trap', (item) => item.row?.st]
 ]
 
 function SectorTable({ laps }) {
@@ -376,7 +376,7 @@ function SectorTable({ laps }) {
     )
   })
   return (
-    <div className="tm-table-wrap">
+    <div className="tm-table-wrap tm-table-wrap--wide">
       <table className="timing-table tm-table tm-sector-table">
         <caption className="sr-only">Sectors and speed traps of the compared laps</caption>
         <thead>
@@ -398,7 +398,7 @@ function SectorTable({ laps }) {
           {rows(TRAP_ROWS, Math.max, (key, value) => String(value))}
         </tbody>
       </table>
-      {several && <p className="tm-table-note">The best of each row in bold.</p>}
+      <p className="tm-table-note">I1 and I2: speeds at the two intermediates; Trap: on the fastest straight.{several ? ' The best of each row in bold.' : ''}</p>
     </div>
   )
 }
@@ -412,7 +412,7 @@ function CornerTable({ comparison, laps, onZoom }) {
       <p className="tm-section-note">
         Slowest speed in each corner, where the braking started against {driverLabel(laps[0].driver)}{'’'}s lap, and the time through it from halfway after the corner before to halfway to the next. Pick a corner to zoom the charts to it.
       </p>
-      <div className="tm-table-wrap">
+      <div className="tm-table-wrap tm-table-wrap--wide">
         <table className="timing-table tm-table tm-corner-table">
           <thead>
             <tr>
@@ -904,9 +904,9 @@ function StintSection({ index, selected, order }) {
             <thead>
               <tr>
                 <th scope="col" className="t-name">Stint</th>
-                <th scope="col" className="t-figure">Laps</th>
+                <th scope="col" className="t-figure col-wide">Laps</th>
                 <th scope="col" className="t-figure">Median</th>
-                <th scope="col" className="t-figure">Per lap</th>
+                <th scope="col" className="t-figure">Per lap, s</th>
               </tr>
             </thead>
             <tbody>
@@ -917,17 +917,21 @@ function StintSection({ index, selected, order }) {
                       <span className="tm-key-line" style={{ '--c': SERIES[selected.indexOf(item.number)] }} aria-hidden="true" />
                       {driverLabel(index.drivers.get(item.number))}
                       <Tyre compound={item.compound} />
-                      {item.ageAtStart > 0 && <span className="tm-quiet">used</span>}
+                    </span>
+                    {/* Narrow: the laps under the name; a set that had run before says so in both. */}
+                    <span className="tm-stint-sub">
+                      <span className="col-narrow">Laps {item.from}{'–'}{item.to}{item.ageAtStart > 0 ? ' · ' : ''}</span>
+                      {item.ageAtStart > 0 && `used set, ${item.ageAtStart} ${item.ageAtStart === 1 ? 'lap' : 'laps'} old`}
                     </span>
                   </th>
-                  <td className="t-figure tm-quiet">{item.from}{'–'}{item.to}</td>
+                  <td className="t-figure tm-quiet col-wide">{item.from}{'–'}{item.to}</td>
                   <td className="t-figure">{item.median ? formatLapTime(item.median) : '–'}</td>
-                  <td className="t-figure">{item.slope !== null ? `${formatDelta(item.slope, 3)} s` : <span className="t-none">Too few laps</span>}</td>
+                  <td className="t-figure">{item.slope !== null ? formatDelta(item.slope, 3) : <span className="t-none" title="Too few clean laps">–<span className="sr-only"> too few clean laps</span></span>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="tm-table-note">Median of the clean laps within 4% of the stint{'’'}s best. Per lap: how much slower each lap of tyre age was, from a straight-line fit; fuel burning off is in it too, so it can be minus.</p>
+          <p className="tm-table-note">Median of the clean laps within 4% of the stint{'’'}s best. Per lap: how much slower each lap of tyre age was, from a straight-line fit; fuel burning off is in it too, so it can be minus. A dash: too few clean laps for a fit.</p>
         </div>
       )}
     </section>
@@ -1407,7 +1411,7 @@ function SeasonView({ season, answer }) {
                   ['Average grid', (stats) => (stats.averageGrid ? stats.averageGrid.toFixed(1) : '–')],
                   ['Average finish', (stats) => (stats.averageFinish ? stats.averageFinish.toFixed(1) : '–')],
                   ['Best finish', (stats) => (stats.bestFinish ? `P${stats.bestFinish}` : '–')],
-                  ['Points finishes', (stats) => `${stats.scored} of ${stats.races}`],
+                  ['Points finishes', (stats) => `${stats.scored}/${stats.races}`],
                   ['Retirements', (stats) => stats.retirements],
                   ['Sprint points', (stats) => stats.sprintPoints]
                 ].map(([name, value]) => (

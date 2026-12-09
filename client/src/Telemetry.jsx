@@ -1038,6 +1038,14 @@ function SessionView({ index, payload, route, onRoute, timeZone }) {
 const CHANCE_TEXT = { free: 'Free stop', cheap: 'Cheap stop', undercut: 'Undercut' }
 const NEUTRAL_TEXT = { sc: 'Safety Car', vsc: 'VSC', red: 'Red flag' }
 
+function chanceWords(row, board, drivers) {
+  const words = row.chances
+    .filter((chance) => !(chance === 'cheap' && board.neutral))
+    .map((chance) => (chance === 'undercut' ? `Undercut on ${driverLabel(drivers.get(row.undercutOn))}` : CHANCE_TEXT[chance]))
+  if (row.rejoin?.traffic) words.push('Into traffic')
+  return words
+}
+
 function StrategyView({ index, payload, route, onRoute }) {
   const losses = useMemo(() => pitLosses(payload.circuit), [payload])
   const ends = useMemo(() => crossings(index), [index])
@@ -1117,6 +1125,8 @@ function StrategyView({ index, payload, route, onRoute }) {
                       <button type="button" className="tm-name-button" aria-pressed={picked} onClick={() => row.running && onRoute({ ...route, car: row.number, lap })} disabled={!row.running}>
                         <DriverName driver={index.drivers.get(row.number)} sub={`${row.stops} ${row.stops === 1 ? 'stop' : 'stops'}${row.tyre ? ` · ${COMPOUND_NAMES[row.tyre.compound]} ${row.tyre.age}` : ''}`} />
                       </button>
+                      {/* Phones have no Chance column: the chances under the name, less the cheap stop the lap's tag already says. */}
+                      {chanceWords(row, board, index.drivers).length > 0 && <span className="col-narrow tm-chance-line">{chanceWords(row, board, index.drivers).join(' · ')}</span>}
                     </td>
                     <td className="t-figure">
                       {!row.running ? '–' : row.pos === 1 ? <span className="tm-quiet">Leader</span> : row.lapsDown > 0 ? `+${row.lapsDown} lap${row.lapsDown > 1 ? 's' : ''}` : formatGap(row.gap, 1)}
@@ -1161,7 +1171,7 @@ function StrategyView({ index, payload, route, onRoute }) {
             xDomain={[1, lapCount]}
             yDomain={[0.5, Math.max(...window.map((item) => Math.max(item.position, item.now)), 2) + 0.5]}
             invertY
-            yTicks={niceTicks(1, Math.max(...window.map((item) => item.position), 2), 4).filter((value) => value >= 1)}
+            yTicks={niceTicks(1, Math.max(...window.map((item) => item.position), 2), 4).filter((value) => value >= 1 && Number.isInteger(value))}
             yFormat={(value) => `P${value}`}
             series={[
               { id: 'now', label: 'Without stopping', colour: MUTED, muted: true, step: true, width: 2, points: window.map((item) => [item.lap, item.now]) },
@@ -1245,7 +1255,7 @@ function StrategyView({ index, payload, route, onRoute }) {
                   xDomain={[lap, lapCount]}
                   yDomain={[0.5, Math.max(...result.laps.map((item) => Math.max(item.position, item.actual || 1)), 2) + 0.5]}
                   invertY
-                  yTicks={niceTicks(1, Math.max(...result.laps.map((item) => Math.max(item.position, item.actual || 1)), 2), 4).filter((value) => value >= 1)}
+                  yTicks={niceTicks(1, Math.max(...result.laps.map((item) => Math.max(item.position, item.actual || 1)), 2), 4).filter((value) => value >= 1 && Number.isInteger(value))}
                   yFormat={(value) => `P${value}`}
                   series={[
                     { id: 'real', label: 'As raced', colour: MUTED, muted: true, step: true, width: 2, points: result.laps.map((item) => [item.lap, item.actual]) },

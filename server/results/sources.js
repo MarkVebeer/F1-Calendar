@@ -1,10 +1,12 @@
-// HTTP clients for the two results sources. Only the background sync calls these; requests to the site never do.
+// HTTP clients for the two results sources. The background sync calls these, and so does the telemetry page
+// (server/telemetry) when a visitor opens a session or a lap nobody has opened before.
 //
 // Both are free community services, so they are asked politely: one request at a time with a gap between them,
 // a cap per sync run, and a pause after a 429 for as long as the source asks.
 //  - Jolpica (Ergast's successor) publishes 4 requests a second and 500 an hour, says the limits will go down,
 //    and in practice throttles well before that; a request every 4 seconds and 40 per run stay clear of it.
 //  - OpenF1: 3 requests a second, 30 a minute; a session is free to read from 30 minutes after it ends.
+//    Requests from the sync and the telemetry page share one queue, kept under 2 a second and 25 a minute.
 
 const axios = require('axios');
 const { JOLPICA_RESULT_KINDS } = require('./sessions');
@@ -22,19 +24,33 @@ class SourceUnavailable extends Error {
   }
 }
 
-// One shared client per source, so the gap and any pause hold across sync runs.
-function createClient({ name, baseUrl, gapMs }) {
+// One shared client per source, so the gap and any pause hold across sync runs and page requests.
+// Requests run one at a time in the order they were asked for.
+function createClient({ name, baseUrl, gapMs, perMinute = Infinity }) {
   let lastRequestAt = 0;
   let pausedUntil = 0;
+  let chain = Promise.resolve();
+  let queued = 0;
+  const recent = [];
 
-  // emptyOn: statuses that mean "nothing here (yet)" for this call, answered with null.
-  async function get(path, { emptyOn = [] } = {}) {
+  // Waits for the gap after the previous request and for room in the last minute's allowance.
+  async function turn() {
+    for (;;) {
+      const now = Date.now();
+      while (recent.length > 0 && recent[0] <= now - 60000) recent.shift();
+      const wait = Math.max(lastRequestAt + gapMs - now, recent.length >= perMinute ? recent[0] + 60000 - now : 0);
+      if (wait <= 0) break;
+      await sleep(wait);
+    }
+    lastRequestAt = Date.now();
+    recent.push(lastRequestAt);
+  }
+
+  async function send(path, emptyOn) {
     if (Date.now() < pausedUntil) {
       throw new SourceUnavailable(name, `${name} asked us to wait until ${new Date(pausedUntil).toISOString()}`);
     }
-    const wait = lastRequestAt + gapMs - Date.now();
-    if (wait > 0) await sleep(wait);
-    lastRequestAt = Date.now();
+    await turn();
 
     let response;
     try {
@@ -59,7 +75,23 @@ function createClient({ name, baseUrl, gapMs }) {
     return response.data;
   }
 
-  return { name, get };
+  // emptyOn: statuses that mean "nothing here (yet)" for this call, answered with null.
+  function get(path, { emptyOn = [] } = {}) {
+    queued += 1;
+    const result = chain.then(() => send(path, emptyOn)).finally(() => {
+      queued -= 1;
+    });
+    chain = result.catch(() => {});
+    return result;
+  }
+
+  return {
+    name,
+    get,
+    // Requests waiting or running, and when a pause the source asked for ends (0 when none).
+    pending: () => queued,
+    pausedUntil: () => (Date.now() < pausedUntil ? pausedUntil : 0)
+  };
 }
 
 const jolpicaClient = createClient({
@@ -71,7 +103,8 @@ const jolpicaClient = createClient({
 const openf1Client = createClient({
   name: 'OpenF1',
   baseUrl: () => (process.env.OPENF1_BASE_URL || 'https://api.openf1.org/v1').replace(/\/+$/, ''),
-  gapMs: 2500
+  gapMs: 500,
+  perMinute: 25
 });
 
 const OPENF1_EMPTY = [401, 403, 404];
@@ -144,4 +177,4 @@ function createSources({ jolpicaBudget = 40, openf1Budget = 80 } = {}) {
   };
 }
 
-module.exports = { createSources, SourceUnavailable };
+module.exports = { createClient, createSources, openf1Client, OPENF1_EMPTY, SourceUnavailable };

@@ -387,5 +387,6 @@ module.exports = {
   rosterFromRows,
   scheduleFromJolpica,
   teamName,
+  teamsByOpenf1Name,
   titleCase
 };

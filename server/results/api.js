@@ -236,4 +236,4 @@ function resultsRouter() {
   return router;
 }
 
-module.exports = { resultsRouter, seasonPayload, standingsPayload, weekendPayload, weekendKeys };
+module.exports = { resultsRouter, seasonColours, seasonPayload, standingsPayload, weekendPayload, weekendKeys };

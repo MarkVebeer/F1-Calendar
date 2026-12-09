@@ -26,6 +26,16 @@ async function getCache(key) {
   return data === undefined ? null : { fetchedAt: row.fetched_at, data };
 }
 
+// Keeps the newest `keep` entries whose key starts with the prefix ("telemetry/lap/") and drops the rest.
+async function pruneCache(prefix, keep) {
+  await db.run(
+    `DELETE FROM results_cache WHERE key LIKE ? AND key NOT IN (
+       SELECT key FROM results_cache WHERE key LIKE ? ORDER BY fetched_at DESC LIMIT ?
+     )`,
+    [`${prefix}%`, `${prefix}%`, keep]
+  );
+}
+
 async function saveSession(season, round, session, source, rows, fetchedAt = new Date().toISOString()) {
   await db.run(
     `INSERT INTO results_sessions (season, round, session, source, fetched_at, rows) VALUES (?, ?, ?, ?, ?, ?)
@@ -99,6 +109,7 @@ module.exports = {
   getStandings,
   getStandingsRounds,
   markChecked,
+  pruneCache,
   saveCache,
   saveSession,
   saveStandings

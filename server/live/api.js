@@ -4,6 +4,7 @@
 //   GET /api/live/stream   (?delay=seconds, up to MAX_DELAY_S) Server-Sent Events: "snapshot" (the same as above) first and after any change of status,
 //                          then "patch" events with what changed ({ seq, updatedAt, ...fields, cars: { number: row } }).
 //                          A patch applies to the view of seq - 1; on a gap the page waits for a fresh snapshot.
+//   GET /api/live/now      whether a session is running right now, for the header's live dot: { on, session }
 //   GET /api/live/track/:key  a circuit's path for the estimated map (server/live/tracks.json), by F1's circuit key.
 //
 // A process that does not run the background jobs (a new release during a deploy) has no service yet and
@@ -17,6 +18,14 @@ const MAX_STREAMS = 5000;
 // A page can play the timing up to this far behind, to match a TV picture; the service keeps that much history.
 const MAX_DELAY_S = 120;
 
+// A session is on air while the feed shows it running or suspended (a red flag), not before it starts or
+// once it is over, though the Live page still shows it then.
+const ON_AIR = new Set(['running', 'suspended']);
+function onAir(snapshot) {
+  const on = snapshot?.status === 'live' && ON_AIR.has(snapshot.view?.status);
+  return { on, session: on ? [snapshot.view.session?.meeting, snapshot.view.session?.name].filter(Boolean).join(' · ') || null : null };
+}
+
 function liveRouter({ getService }) {
   const router = express.Router();
   const streams = new Set();
@@ -27,6 +36,12 @@ function liveRouter({ getService }) {
     const service = getService();
     res.set('Cache-Control', 'no-store');
     res.json(service ? service.snapshot() : notStarted());
+  });
+
+  router.get('/live/now', (req, res) => {
+    // Every page asks this about once a minute; a short shared cache keeps that cheap behind a proxy.
+    res.set('Cache-Control', 'public, max-age=15');
+    res.json(onAir(getService()?.snapshot()));
   });
 
   router.get('/live/track/:key', (req, res) => {
@@ -95,4 +110,4 @@ function liveRouter({ getService }) {
   return router;
 }
 
-module.exports = { liveRouter, MAX_DELAY_S };
+module.exports = { liveRouter, onAir, MAX_DELAY_S };

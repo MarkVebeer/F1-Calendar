@@ -355,3 +355,14 @@ test('a page playing behind starts from the page as it was then, with every chan
   expect(fromStart.snapshot).toMatchObject({ seq: events[0][1].seq, status: 'connecting' });
   expect(fromStart.events[0]).toMatchObject({ event: 'snapshot', data: { seq: start.seq, status: 'live' } });
 });
+
+test('the header dot is on only while a session runs or is suspended', () => {
+  const { onAir } = require('./api');
+  const live = (status) => ({ status: 'live', view: { status, session: { meeting: 'Test Grand Prix', name: 'Race' } } });
+  expect(onAir(live('running'))).toEqual({ on: true, session: 'Test Grand Prix · Race' });
+  expect(onAir(live('suspended')).on).toBe(true);
+  expect(onAir(live('waiting')).on).toBe(false);
+  expect(onAir(live('finished'))).toEqual({ on: false, session: null });
+  expect(onAir({ status: 'waiting', view: null }).on).toBe(false);
+  expect(onAir(undefined).on).toBe(false);
+});

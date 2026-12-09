@@ -1,4 +1,5 @@
 import { BellIcon, MoonIcon, SettingsIcon, SunIcon } from './icons'
+import { useLiveNow } from './liveNow'
 
 const PAGES = [
   ['calendar', '/', 'Calendar'],
@@ -9,8 +10,10 @@ const PAGES = [
 // The public pages' header: the wordmark, the Calendar / Results / Live switch, and the Discord, theme and settings
 // actions. The switch sits under the wordmark row on phones and beside the wordmark from 720px.
 // The calendar's wordmark is its page heading; elsewhere the wordmark leads home and the page has its own.
-export default function SiteHeader({ page, resolvedTheme, onToggleTheme, onOpenSettings }) {
+// While a session runs, the Live switch carries a pulsing dot; liveNow is given by the Live page, which knows.
+export default function SiteHeader({ page, resolvedTheme, onToggleTheme, onOpenSettings, liveNow }) {
   const isHome = page === 'calendar'
+  const onAir = useLiveNow(liveNow)
   return (
     <header className="cal-header">
       {isHome ? (
@@ -21,7 +24,23 @@ export default function SiteHeader({ page, resolvedTheme, onToggleTheme, onOpenS
 
       <nav className="page-switch" aria-label="Pages">
         {PAGES.map(([id, href, label]) => (
-          <a key={id} href={href} data-nav aria-current={page === id ? 'page' : undefined}>{label}</a>
+          <a
+            key={id}
+            href={href}
+            data-nav
+            aria-current={page === id ? 'page' : undefined}
+            title={id === 'live' && onAir.on ? `Live now${onAir.session ? `: ${onAir.session}` : ''}` : undefined}
+          >
+            <span className="page-switch-label">
+              {label}
+              {id === 'live' && onAir.on && (
+                <>
+                  <span className="live-dot page-switch-dot" aria-hidden="true" />
+                  <span className="sr-only">, on now</span>
+                </>
+              )}
+            </span>
+          </a>
         ))}
       </nav>
 

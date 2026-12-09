@@ -666,11 +666,16 @@ export default function Live() {
   }, [])
 
   const status = live?.status
+  // The header's dot, from this page's own stream rather than asking again; unknown until it has loaded.
+  const liveNow = live
+    ? { on: Boolean(view) && (view.status === 'running' || view.status === 'suspended'), session: view ? [view.session?.meeting, view.session?.name].filter(Boolean).join(' · ') || null : null }
+    : undefined
   return (
     <div className="cal live">
       <a className="skip-link" href="#live-main">Skip to live timing</a>
       <SiteHeader
         page="live"
+        liveNow={liveNow}
         resolvedTheme={resolved}
         onToggleTheme={() => setPreference(resolved === 'dark' ? 'light' : 'dark')}
         onOpenSettings={() => setSettingsOpen(true)}

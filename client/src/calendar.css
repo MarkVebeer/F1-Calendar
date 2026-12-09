@@ -261,6 +261,16 @@ body.cal-body {
   inset: -4px -2px;
 }
 
+.page-switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-switch-dot {
+  color: var(--live);
+}
+
 .cal .page-switch a:hover {
   color: var(--text);
 }

@@ -230,11 +230,12 @@ body.cal-body {
   margin-right: -10px;
 }
 
-/* The page switch: the segmented control, with links for segments. 36px segments in a 4px track make 44px. */
+/* The page switch: the segmented control, with links for segments. 36px segments in a 4px track make 44px.
+   Four equal segments: tight on phones, wider once the switch sits beside the wordmark. */
 .page-switch {
   grid-area: pages;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   background: var(--surface-2);
@@ -246,11 +247,12 @@ body.cal-body {
   display: grid;
   place-items: center;
   min-height: 36px;
-  padding: 0 18px;
+  padding: 0 4px;
   border-radius: 8px;
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--text-2);
+  white-space: nowrap;
   text-decoration: none;
   transition: color 150ms var(--ease-out);
 }
@@ -327,6 +329,12 @@ body.cal-body {
 
 .header-link-short {
   display: none;
+}
+
+@media (max-width: 374px) {
+  .cal .page-switch a {
+    font-size: 0.8125rem;
+  }
 }
 
 @media (max-width: 560px) {
@@ -1476,6 +1484,23 @@ html:root.sheet-settling {
     padding: 20px 0 12px;
   }
 
+  .cal .page-switch a {
+    padding: 0 12px;
+  }
+
+  /* Beside the wordmark and the four pages, the reminders pill is its bell until there is room for words
+     (from 1024px); its aria-label still says what it is. */
+  .header-link {
+    width: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .header-link-long,
+  .header-link-short {
+    display: none;
+  }
+
   .featured {
     padding: 28px;
   }
@@ -1523,6 +1548,21 @@ html:root.sheet-settling {
      so each time sits within a glance of its session name. */
   .featured > .schedule {
     max-width: 720px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .cal .page-switch a {
+    padding: 0 18px;
+  }
+
+  .header-link {
+    width: auto;
+    padding: 0 14px;
+  }
+
+  .header-link-long {
+    display: inline;
   }
 }
 

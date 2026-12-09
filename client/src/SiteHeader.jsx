@@ -4,10 +4,11 @@ import { useLiveNow } from './liveNow'
 const PAGES = [
   ['calendar', '/', 'Calendar'],
   ['results', '/results', 'Results'],
-  ['live', '/live', 'Live']
+  ['live', '/live', 'Live'],
+  ['telemetry', '/telemetry', 'Telemetry']
 ]
 
-// The public pages' header: the wordmark, the Calendar / Results / Live switch, and the Discord, theme and settings
+// The public pages' header: the wordmark, the Calendar / Results / Live / Telemetry switch, and the Discord, theme and settings
 // actions. The switch sits under the wordmark row on phones and beside the wordmark from 720px.
 // The calendar's wordmark is its page heading; elsewhere the wordmark leads home and the page has its own.
 // While a session runs, the Live switch carries a pulsing dot; liveNow is given by the Live page, which knows.
@@ -46,7 +47,7 @@ export default function SiteHeader({ page, resolvedTheme, onToggleTheme, onOpenS
 
       <div className="header-actions">
         {/* The way in for server admins; the admin panel stays reachable by its address only. */}
-        <a className="header-link" href="/discord" aria-label="Discord reminders">
+        <a className="header-link" href="/discord" aria-label="Discord reminders" title="Discord reminders">
           <BellIcon size={18} />
           <span className="header-link-long" aria-hidden="true">Discord reminders</span>
           <span className="header-link-short" aria-hidden="true">Reminders</span>

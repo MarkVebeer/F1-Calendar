@@ -9,7 +9,7 @@ const toMs = (iso) => {
 const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 const fixed = (value, digits) => (value === null || value === undefined ? null : Math.round(value * 10 ** digits) / 10 ** digits);
 
-const COMPOUNDS = { SOFT: 'soft', MEDIUM: 'medium', HARD: 'hard', INTERMEDIATE: 'inter', WET: 'wet' };
+const COMPOUNDS = { SOFT: 'soft', MEDIUM: 'medium', HARD: 'hard', INTERMEDIATE: 'intermediate', WET: 'wet' };
 const compoundOf = (value) => COMPOUNDS[String(value || '').toUpperCase()] || 'unknown';
 
 // "1:24.468" or "84.468" in seconds, or null.

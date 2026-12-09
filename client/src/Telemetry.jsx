@@ -947,6 +947,9 @@ function SessionLapChart({ index, payload, selected, timeZone }) {
     ...selected.map((number, slot) => ({ id: `s${number}`, label: driverLabel(index.drivers.get(number)), colour: SERIES[slot], dots: true, points: (index.laps.get(number) || []).filter(isTimed).map(point) }))
   ]
   const hidden = all.filter((row) => row.time > ceiling).length
+  // Half-second steps around the laps shown: qualifying fills its chart instead of the top third of it.
+  const slowestShown = Math.max(...all.filter((row) => row.time <= ceiling).map((row) => row.time))
+  const yDomain = [Math.floor((fastest - 0.2) * 2) / 2, Math.min(Math.ceil(ceiling * 2) / 2, Math.ceil((slowestShown + 0.2) * 2) / 2)]
   const minutes = Math.max(...all.map((row) => row.end || row.start)) / 60
   const parts = (payload.parts || []).map((at) => at / 60)
   const nearest = (minute) => {
@@ -968,7 +971,7 @@ function SessionLapChart({ index, payload, selected, timeZone }) {
         note={`by when they started${hidden ? `; ${hidden} laps slower than 107% left out` : ''}`}
         height={260}
         xDomain={[0, Math.max(10, Math.ceil(minutes))]}
-        yDomain={[Math.floor(fastest - 0.3), Math.ceil(ceiling)]}
+        yDomain={yDomain}
         xFormat={(value) => `${value} min`}
         yFormat={lapTimeTick}
         series={series}

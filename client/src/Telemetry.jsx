@@ -38,6 +38,7 @@ import {
   parseTelemetryRoute,
   raceHistory,
   sameTelemetryRoute,
+  sessionPace,
   sessionTable,
   stintPace,
   telemetryHash,
@@ -807,6 +808,74 @@ function BestLapsTable({ index, table, selected, onToggle, qualifying }) {
   )
 }
 
+// Pace over the whole session, not one lap: the race's clean laps, or practice's long runs.
+function PaceSection({ index, selected, onToggle }) {
+  const rows = useMemo(() => sessionPace(index), [index])
+  const race = index.kind === 'race'
+  const timed = rows.filter((row) => row.pace !== null)
+  const title = race ? 'Race pace' : 'Long runs'
+  return (
+    <section className="tm-section" aria-labelledby="tm-pace-title">
+      <h2 id="tm-pace-title" className="tm-section-title">{title}</h2>
+      {timed.length === 0 ? (
+        <p className="tm-section-note">
+          {race ? 'Too few clean laps to tell anyone’s race pace.' : 'Nobody ran five clean laps in a row on one set of tyres in this session.'}
+        </p>
+      ) : (
+        <div className="tm-table-wrap tm-table-wrap--wide">
+          <table className="timing-table tm-table tm-pace-table">
+            <caption className="sr-only">{race ? 'Each driver’s pace over the clean laps of the race' : 'Each driver’s pace on long runs'}</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="t-pos">Pos</th>
+                <th scope="col" className="t-name">Driver</th>
+                <th scope="col" className="t-figure">Pace</th>
+                <th scope="col" className="t-text col-wide">Tyres</th>
+                <th scope="col" className="t-figure col-wide">Spread</th>
+                <th scope="col" className="t-figure col-wide">Laps</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const slot = selected.indexOf(row.number)
+                return (
+                  <tr key={row.number} className={slot >= 0 ? 'is-picked' : ''}>
+                    <td className="t-pos">{row.pos ?? '–'}</td>
+                    <td className="t-name">
+                      <button type="button" className="tm-name-button" aria-pressed={slot >= 0} onClick={() => onToggle(row.number)} disabled={slot < 0 && selected.length >= MAX_DRIVERS}>
+                        <DriverName driver={row.driver} sub={row.driver?.team?.name} />
+                        {slot >= 0 && <span className="tm-key-line" style={{ '--c': SERIES[slot] }} aria-hidden="true" />}
+                      </button>
+                    </td>
+                    <td className="t-figure">
+                      {row.pace !== null ? (
+                        <>
+                          <span className="tm-strong">{formatLapTime(row.pace)}</span>
+                          {row.gap > 0 && <span className="tm-sub">{formatGap(row.gap)}</span>}
+                        </>
+                      ) : <span className="t-none">{race ? `${row.laps || 'No'} clean ${row.laps === 1 ? 'lap' : 'laps'}` : 'No long run'}</span>}
+                    </td>
+                    <td className="t-text col-wide">
+                      <span className="tm-tyres">{row.compounds.map((compound) => <Tyre key={compound} compound={compound} />)}</span>
+                    </td>
+                    <td className="t-figure col-wide tm-quiet">{row.spread !== null ? `±${row.spread.toFixed(2)}` : '–'}</td>
+                    <td className="t-figure col-wide tm-quiet">{row.laps || '–'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="tm-table-note">
+            {race
+              ? 'Pace: the median of each driver’s clean laps (green flag, not the first lap, not in or out of the pits) within 107% of their best, so one fast lap or a slow one in traffic does not decide it. Tyres: the sets those laps were on; a long run on hards and a short one on softs make different paces. Spread: how much those laps varied, in seconds. Five clean laps are needed for a pace.'
+              : 'Long runs: five or more clean laps in a row on one set, each within 4% of the set’s best, the way teams try race pace in practice. Pace: the median of those laps. Fuel loads are not published, so read it as a guide. Spread: how much those laps varied, in seconds.'}
+          </p>
+        </div>
+      )}
+    </section>
+  )
+}
+
 function RaceCharts({ index, payload, selected, history }) {
   const [mode, setMode] = useState('gaps')
   const [cursor, setCursor] = useState(null)
@@ -1033,6 +1102,7 @@ function SessionView({ index, payload, route, onRoute, timeZone }) {
       ) : (
         <SessionLapChart index={index} payload={payload} selected={selected} timeZone={timeZone} />
       )}
+      {index.kind !== 'qualifying' && <PaceSection index={index} selected={selected} onToggle={toggle} />}
       <section className="tm-section" aria-labelledby="tm-best-title">
         <h2 id="tm-best-title" className="tm-section-title">{index.kind === 'race' ? 'Fastest laps' : 'Best laps'}</h2>
         <BestLapsTable index={index} table={table} selected={selected} onToggle={toggle} qualifying={index.kind === 'qualifying'} />

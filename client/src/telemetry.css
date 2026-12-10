@@ -1476,3 +1476,10 @@
     transition: none;
   }
 }
+
+/* The sets a driver's pace laps were on, side by side. */
+.tm-tyres {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}

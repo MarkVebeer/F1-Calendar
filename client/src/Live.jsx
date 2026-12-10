@@ -1084,6 +1084,9 @@ export default function Live() {
         <p>
           Live timing from Formula 1&rsquo;s public timing feed, usually a little ahead of the TV picture.
           {live?.updatedAt ? ` Last update ${formatTime(live.updatedAt, timeZone)} ${timeZoneLabel(timeZone, live.updatedAt)}.` : ''}
+          {view?.session?.kind === 'race' && (
+            <> Pit lane times from <a href="https://multiviewer.app" target="_blank" rel="noreferrer">MultiViewer</a>.</>
+          )}
         </p>
         <p>
           F1 TV: {f1tvToken ? (f1tv.status ? F1TV_STATUS[f1tv.status] : 'connected in this browser.') : 'not connected.'}{' '}

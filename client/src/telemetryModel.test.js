@@ -218,7 +218,11 @@ describe('strategy', () => {
   test('where a car rejoins after a stop now', () => {
     const order = orderAt(indexSession(raceFixture()), 3)
     expect(rejoin(order, 1, 22)).toEqual({ position: 3, lost: 2, ahead: { number: 3, gap: 16 }, behind: null, traffic: false })
-    expect(rejoin(order, 2, 2)).toEqual({ position: 2, lost: 0, ahead: { number: 1, gap: 5 }, behind: { number: 3, gap: 1 }, traffic: true })
+    // A car close behind is no traffic: only one close ahead holds a car up.
+    expect(rejoin(order, 2, 2)).toEqual({ position: 2, lost: 0, ahead: { number: 1, gap: 5 }, behind: { number: 3, gap: 1 }, traffic: false })
+    const held = rejoin(order, 2, 4)
+    expect(held).toMatchObject({ position: 3, lost: 1, ahead: { number: 3 }, traffic: true })
+    expect(held.ahead.gap).toBeCloseTo(1, 6)
   })
 
   test('the board marks free stops, cheap stops and undercut chances', () => {

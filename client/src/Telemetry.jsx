@@ -1159,7 +1159,7 @@ function StrategyView({ index, payload, route, onRoute }) {
             </tbody>
           </table>
           <p className="tm-table-note">
-            Rejoins: the place after a stop at the end of this lap, with the gap to the car ahead then. Free stop: no place lost. Cheap stop: under the Safety Car or VSC. Undercut: within 2.5 s of the car ahead, both on tyres at least 8 laps old. Into traffic: out within 1.5 s of another car. Pick a driver to plan their race below.
+            Rejoins: the place after a stop at the end of this lap, with the gap to the car ahead then. Free stop: no place lost. Cheap stop: under the Safety Car or VSC. Undercut: within 2.5 s of the car ahead, both on tyres at least 8 laps old. Into traffic: out within 1.5 s behind another car. Pick a driver to plan their race below.
           </p>
         </div>
       </section>

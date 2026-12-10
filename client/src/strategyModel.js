@@ -39,7 +39,8 @@ export function lossFor(losses, neutral) {
 
 // Where `number` rejoins if it stops at the end of the lap that gave `order` (orderAt), losing `loss` seconds:
 // { position, ahead: { number, gap }, behind: { number, gap }, lost: places lost, traffic: true when it comes out
-// within 1.5 s of another car }. The other cars are where they crossed the line on the same lap.
+// within 1.5 s behind another car, to be held up by it }. The other cars are where they crossed the line on the
+// same lap.
 export function rejoin(order, number, loss) {
   const car = order.find((row) => row.number === number)
   if (!car || !car.running) return null
@@ -53,7 +54,7 @@ export function rejoin(order, number, loss) {
     lost: position - car.pos,
     ahead: ahead ? { number: ahead.number, gap: projected - ahead.end } : null,
     behind: behind ? { number: behind.number, gap: behind.end - projected } : null,
-    traffic: Boolean((ahead && projected - ahead.end < TRAFFIC) || (behind && behind.end - projected < TRAFFIC))
+    traffic: Boolean(ahead && projected - ahead.end < TRAFFIC)
   }
 }
 

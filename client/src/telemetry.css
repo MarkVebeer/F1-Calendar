@@ -1311,18 +1311,19 @@
   color: var(--text);
 }
 
+/* Each pair sits on the section's own surface, split from the next by a hairline like a timing row, rather than
+   in a card of its own inside the card. */
 .tm-duels {
   display: grid;
-  gap: 10px;
+  gap: 0 28px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .tm-duel {
-  padding: 12px 14px;
-  border-radius: var(--radius-inner);
-  background: var(--surface-2);
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--line);
 }
 
 .tm-duel-team {
@@ -1380,7 +1381,7 @@
   display: block;
   width: var(--share);
   height: 100%;
-  border-right: 2px solid var(--surface-2);
+  border-right: 2px solid var(--surface);
   background: var(--text-2);
 }
 

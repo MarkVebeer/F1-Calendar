@@ -390,3 +390,80 @@ export function liveBoard(view, losses, { extra = 0, neutral: asked } = {}) {
     })
   }
 }
+
+// ---------- live: the next laps ----------
+
+// A lap time as the live timing writes it ("1:24.243" or "84.243") in seconds, or null.
+export function lapSeconds(value) {
+  const text = String(value ?? '').trim()
+  const long = /^(\d+):(\d{1,2}(?:\.\d+)?)$/.exec(text)
+  if (long) return Number(long[1]) * 60 + Number(long[2])
+  return /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : null
+}
+
+const PACE_LAPS = 5
+
+// The laps each car has completed since the page opened, kept as they come: history is a Map number ->
+// [{ lap, time, stint, clean }], and a new entry is added when a car's lap count moves on. A lap is clean when it was run
+// under green, not in or out of the pits, and on the same set of tyres as the one before it.
+export function recordLaps(history, view) {
+  const next = new Map(history)
+  let changed = false
+  const green = !liveNeutral(view)
+  for (const number of view?.order || []) {
+    const car = view.cars?.[number]
+    const time = lapSeconds(car?.lastLap?.value)
+    if (!car || !Number.isFinite(car.laps) || time === null) continue
+    const list = next.get(number) || []
+    const last = list[list.length - 1]
+    if (last && last.lap >= car.laps) continue
+    const stint = car.tyre?.stint ?? null
+    const clean = green && !car.inPit && !car.pitOut && (!last || last.stint === stint)
+    next.set(number, [...list.slice(-(PACE_LAPS * 2)), { lap: car.laps, time, stint, clean }])
+    changed = true
+  }
+  return changed ? next : history
+}
+
+// Each car's recent pace from its clean laps: the median of the last five within 5% of its best, and no slower
+// than 8% off the field's usual best (an out lap is not a pace). Map number -> seconds.
+export function recentPaces(history) {
+  const bests = new Map()
+  for (const [number, list] of history) {
+    const times = list.filter((item) => item.clean).map((item) => item.time)
+    if (times.length) bests.set(number, Math.min(...times))
+  }
+  if (bests.size === 0) return new Map()
+  const usual = median([...bests.values()])
+  const paces = new Map()
+  for (const [number, list] of history) {
+    const best = bests.get(number)
+    if (best === undefined || best > usual * 1.08) continue
+    const times = list.filter((item) => item.clean && item.time <= best * 1.05).slice(-PACE_LAPS).map((item) => item.time)
+    if (times.length) paces.set(number, median(times))
+  }
+  return paces
+}
+
+// For one car on a green track: where a stop at the end of this lap and of each of the next `laps` would put it,
+// if every car kept its recent pace (cars without one at the field's median): [{ in: laps from now, position,
+// ahead: { number, gap } }]. Empty when the car or the paces are not known.
+export function liveWindow(view, losses, number, paces, { extra = 0, laps = 5 } = {}) {
+  const rows = liveOrder(view).filter((row) => row.time !== null)
+  const self = rows.find((row) => row.number === number)
+  const known = rows.map((row) => paces.get(row.number)).filter(Number.isFinite)
+  if (!self || self.car.inPit || known.length === 0) return []
+  const typical = median(known)
+  const pace = (row) => paces.get(row.number) ?? typical
+  const loss = losses.normal + extra
+  const field = rows.filter((other) => other !== self && other.group === self.group)
+  const before = rows.filter((other) => other.group < self.group).length
+  const result = []
+  for (let k = 0; k <= laps; k += 1) {
+    const at = (row) => row.time + k * pace(row)
+    const projected = at(self) + loss
+    const ahead = field.filter((other) => at(other) <= projected).sort((a, b) => at(b) - at(a))
+    result.push({ in: k, position: before + ahead.length + 1, ahead: ahead[0] ? { number: ahead[0].number, gap: projected - at(ahead[0]) } : null })
+  }
+  return result
+}

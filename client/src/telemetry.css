@@ -822,8 +822,20 @@
 
 /* ---------- lap picker ---------- */
 
+/* The picker fills the sheet as a column: the head stays put and the list scrolls in .tm-picker-body. */
+.tm-picker {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .tm-picker .sheet-head {
   position: relative;
+}
+
+.sheet-body.tm-picker-body {
+  display: block;
+  padding: 0;
 }
 
 .tm-picker-list {
@@ -855,6 +867,8 @@
   display: grid;
   justify-items: end;
   min-height: 44px;
+  /* Even digits, so every row's button is as wide and the times stand in one column. */
+  font-variant-numeric: tabular-nums;
   padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -882,8 +896,11 @@
 }
 
 .sheet .tm-more {
+  /* As wide in every row ("All 7", "All 12", "Fewer"), so the lap buttons beside it line up. */
+  min-width: 3.75rem;
   min-height: 44px;
   padding: 0 6px;
+  text-align: left;
   border: 0;
   background: none;
   color: var(--text-2);

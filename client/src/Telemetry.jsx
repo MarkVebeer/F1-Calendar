@@ -251,56 +251,61 @@ function LapPicker({ index, table, chosen, onPick, onClose }) {
   return (
     <div className="tm-picker">
       <div className="sheet-head">
-        <h2 id="tm-picker-title" className="sheet-title">Add a lap</h2>
-        <p className="sheet-meta">{full ? `Three laps are compared at most. Remove one to add another.` : 'A driver’s best lap, or any timed lap from the list.'}</p>
-        <button type="button" className="icon-button sheet-close" onClick={onClose} aria-label="Close">
+        <div>
+          <h2 id="tm-picker-title" className="sheet-title">Add a lap</h2>
+          <p className="meta">{full ? `Three laps are compared at most. Remove one to add another.` : 'A driver’s best lap, or any timed lap from the list.'}</p>
+        </div>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
           <CloseIcon />
         </button>
       </div>
-      <ul className="tm-picker-list">
-        {table.filter((row) => row.best).map((row) => {
-          const laps = (index.laps.get(row.number) || []).filter((item) => Number.isFinite(item.time))
-          const expanded = open === row.number
-          const bestKey = `${row.number}.${row.best.lap}`
-          return (
-            <li key={row.number} className="tm-picker-driver">
-              <div className="tm-picker-row">
-                <span className="tm-picker-pos">{row.pos}</span>
-                <DriverName driver={row.driver} sub={row.driver?.team?.name} />
-                <button type="button" className="tm-lap-button" disabled={full || chosenKeys.has(bestKey)} onClick={() => onPick({ number: row.number, lap: row.best.lap })}>
-                  <strong>{formatLapTime(row.best.time)}</strong>
-                  <span>Lap {row.best.lap}</span>
-                </button>
-                <button type="button" className="tm-more" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : row.number)}>
-                  {expanded ? 'Fewer' : `All ${laps.length}`}
-                  <span className="sr-only"> laps of {driverFullName(row.driver)}</span>
-                </button>
-              </div>
-              {expanded && (
-                <ul className="tm-lap-grid">
-                  {laps.map((item) => {
-                    const key = `${item.number}.${item.lap}`
-                    const tyre = tyreOn(index, item.number, item.lap)
-                    const flags = [item.deleted && 'deleted', item.out && 'out lap', item.in && 'in lap', item.neutral && (item.neutral === 'red' ? 'red flag' : item.neutral.toUpperCase())].filter(Boolean)
-                    return (
-                      <li key={key}>
-                        <button type="button" className={`tm-lap-cell ${item === row.best ? 'tm-lap-cell--best' : ''}`} disabled={full || chosenKeys.has(key)} onClick={() => onPick({ number: item.number, lap: item.lap })}>
-                          <span className="tm-lap-cell-top">
-                            <span>Lap {item.lap}</span>
-                            {tyre && <span className={`tm-mini-tyre tyre--${tyre.compound}`} title={COMPOUND_NAMES[tyre.compound]}>{COMPOUND_LETTERS[tyre.compound]}</span>}
-                          </span>
-                          <strong className={item.deleted ? 'is-deleted' : ''}>{formatLapTime(item.time)}</strong>
-                          {flags.length > 0 && <span className="tm-lap-flags">{flags.join(', ')}</span>}
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+      {/* The drivers scroll under the head; the sheet itself never scrolls (Sheet.jsx). */}
+      <div className="sheet-body tm-picker-body">
+        <ul className="tm-picker-list">
+          {table.filter((row) => row.best).map((row) => {
+            const laps = (index.laps.get(row.number) || []).filter((item) => Number.isFinite(item.time))
+            const expanded = open === row.number
+            const bestKey = `${row.number}.${row.best.lap}`
+            return (
+              <li key={row.number} className="tm-picker-driver">
+                <div className="tm-picker-row">
+                  <span className="tm-picker-pos">{row.pos}</span>
+                  <DriverName driver={row.driver} sub={row.driver?.team?.name} />
+                  <button type="button" className="tm-lap-button" disabled={full || chosenKeys.has(bestKey)} onClick={() => onPick({ number: row.number, lap: row.best.lap })}>
+                    <strong>{formatLapTime(row.best.time)}</strong>
+                    <span>Lap {row.best.lap}</span>
+                  </button>
+                  <button type="button" className="tm-more" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : row.number)}>
+                    {expanded ? 'Fewer' : `All ${laps.length}`}
+                    <span className="sr-only"> laps of {driverFullName(row.driver)}</span>
+                  </button>
+                </div>
+                {expanded && (
+                  <ul className="tm-lap-grid">
+                    {laps.map((item) => {
+                      const key = `${item.number}.${item.lap}`
+                      const tyre = tyreOn(index, item.number, item.lap)
+                      const flags = [item.deleted && 'deleted', item.out && 'out lap', item.in && 'in lap', item.neutral && (item.neutral === 'red' ? 'red flag' : item.neutral.toUpperCase())].filter(Boolean)
+                      return (
+                        <li key={key}>
+                          <button type="button" className={`tm-lap-cell ${item === row.best ? 'tm-lap-cell--best' : ''}`} disabled={full || chosenKeys.has(key)} onClick={() => onPick({ number: item.number, lap: item.lap })}>
+                            <span className="tm-lap-cell-top">
+                              <span>Lap {item.lap}</span>
+                              {tyre && <span className={`tm-mini-tyre tyre--${tyre.compound}`} title={COMPOUND_NAMES[tyre.compound]}>{COMPOUND_LETTERS[tyre.compound]}</span>}
+                            </span>
+                            <strong className={item.deleted ? 'is-deleted' : ''}>{formatLapTime(item.time)}</strong>
+                            {flags.length > 0 && <span className="tm-lap-flags">{flags.join(', ')}</span>}
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </div>
     </div>
   )
 }

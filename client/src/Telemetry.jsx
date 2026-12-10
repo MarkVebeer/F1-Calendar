@@ -102,7 +102,7 @@ function useJson(url) {
       .catch((error) => {
         if (!active) return
         setState({ url, data: null, error })
-        if (error.status === 503) timer = setTimeout(() => setTick((value) => value + 1), Math.min(60, Math.max(10, error.retryAfter || 20)) * 1000)
+        if (waitsItsTurn(error)) timer = setTimeout(() => setTick((value) => value + 1), Math.min(60, Math.max(10, error.retryAfter || 20)) * 1000)
       })
     return () => {
       active = false
@@ -115,26 +115,37 @@ function useJson(url) {
 }
 
 // Several laps at once: [{ key, number, lap, trace, error }] in the order asked.
+// A busy OpenF1 (503) or a visitor who has started many downloads (429): the answer comes if asked again later.
+const waitsItsTurn = (error) => error?.status === 503 || error?.status === 429
+const askAgainIn = (error) => Math.min(120, Math.max(5, error?.retryAfter || 20)) * 1000
+
+// The car data of each lap compared. A lap turned away because OpenF1 is busy, or because this visitor has started
+// many downloads, is asked for again once the server says to, so it joins the charts without a reload.
 function useTraces(base, laps) {
   const [, setTick] = useState(0)
+  const [round, setRound] = useState(0)
   const urls = laps.map((item) => `${base}/lap/${item.number}/${item.lap}`)
   const key = urls.join('|')
   useEffect(() => {
     let active = true
+    let timer = null
     for (const url of urls) {
       if (answers.has(url)) continue
       request(url)
+        .then(() => answers.delete(`${url}#error`))
         .catch((error) => {
           answers.set(`${url}#error`, error)
+          if (active && waitsItsTurn(error) && !timer) timer = setTimeout(() => setRound((value) => value + 1), askAgainIn(error))
         })
         .finally(() => active && setTick((value) => value + 1))
     }
     return () => {
       active = false
+      clearTimeout(timer)
     }
     // urls is derived from key
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [key, round])
   return laps.map((item, index) => ({
     ...item,
     key: `${item.number}.${item.lap}`,
@@ -561,7 +572,8 @@ function CompareView({ base, index, payload, route, onRoute }) {
   const shared = { xDomain: domain, cursor, onCursor: setCursor, markers, onZoom: setZoom, keyStep: Math.max(5, (domain[1] - domain[0]) / 100), xFormat: km }
 
   const loadingLaps = laps.filter((item) => !item.trace && !item.error)
-  const failedLaps = laps.filter((item) => item.error)
+  const waitingLaps = laps.filter((item) => !item.trace && waitsItsTurn(item.error))
+  const failedLaps = laps.filter((item) => !item.trace && item.error && !waitsItsTurn(item.error))
 
   return (
     <div className="tm-compare">
@@ -579,7 +591,7 @@ function CompareView({ base, index, payload, route, onRoute }) {
                 <strong>{formatLapTime(item.row?.time)}</strong>
                 {position > 0 && laps[0].row?.time ? <span> {formatDelta(item.row.time - laps[0].row.time)}</span> : <span> reference</span>}
                 {item.tyre && <span> · {COMPOUND_NAMES[item.tyre.compound]} {item.tyre.age}</span>}
-                {item.error ? <span className="tm-chip-error"> · no car data</span> : !item.trace ? <span> · loading</span> : null}
+                {item.trace ? null : !item.error ? <span> · loading</span> : waitsItsTurn(item.error) ? <span> · waiting</span> : <span className="tm-chip-error"> · no car data</span>}
               </span>
             </span>
             {position > 0 && (
@@ -606,7 +618,14 @@ function CompareView({ base, index, payload, route, onRoute }) {
       )}
       {failedLaps.length > 0 && (
         <p className="tm-warning" role="status">
-          OpenF1 has no car data for {failedLaps.map(lapName).join(' and ')}. {failedLaps[0].error?.code === 'busy' ? 'It is busy; try again in a minute.' : 'Pick another lap.'}
+          OpenF1 has no car data for {failedLaps.map(lapName).join(' and ')}. Pick another lap.
+        </p>
+      )}
+      {waitingLaps.length > 0 && (
+        <p className="tm-warning" role="status">
+          {waitingLaps.some((item) => item.error.status === 429)
+            ? `Many new laps were opened from here in a short time, so ${waitingLaps.map(lapName).join(' and ')} waits a little and then loads by itself.`
+            : `OpenF1 is busy, so ${waitingLaps.map(lapName).join(' and ')} waits its turn and loads by itself in a moment.`}
         </p>
       )}
 

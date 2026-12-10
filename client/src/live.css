@@ -1029,11 +1029,18 @@
 /* The picked driver's stop in words. */
 .pit-focus {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-inner);
+}
+
+.pit-focus-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .pit-focus-name {
@@ -1052,7 +1059,6 @@
 }
 
 .pit-focus-text {
-  grid-column: 1 / -1;
   max-width: 68ch;
   font-size: 0.9375rem;
   line-height: 1.45;
@@ -1060,9 +1066,7 @@
 }
 
 .cal .pit-focus-clear {
-  grid-column: 2;
-  grid-row: 1;
-  align-self: center;
+  flex: none;
   margin: -6px -6px -6px 0;
 }
 
@@ -1153,6 +1157,64 @@
 
 .pit-note {
   max-width: 72ch;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+/* The picked driver's later laps: a strip of laps with the place a stop then would give. */
+.pit-window {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.pit-window-title {
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.pit-window-list {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 4px;
+  max-width: 400px;
+}
+
+.pit-window-item {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.pit-window-item.is-best {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+.pit-window-lap {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.pit-window-pos {
+  font-size: 0.9375rem;
+  font-weight: 750;
+}
+
+.pit-window-note {
+  max-width: 68ch;
   font-size: 0.75rem;
   line-height: 1.45;
   color: var(--text-3);

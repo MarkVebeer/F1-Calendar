@@ -17,7 +17,7 @@ import F1tvSheet, { F1TV_STATUS } from './F1tvConnect'
 import { dismissArrival, onArrival, takeArrival, useF1tvToken } from './f1tv'
 import { carRunning, useF1tv } from './f1tvFeed'
 import { STREAM_SILENT_MS, playQueue, carState, compound, gapText, intervalText, lapTone, liveFreshness, pitStops, progressLine, stintText, strategyLaps, trackTone } from './liveModel'
-import { liveBoard, liveNeutral, pitLosses } from './strategyModel'
+import { liveBoard, liveNeutral, liveWindow, pitLosses, recentPaces, recordLaps } from './strategyModel'
 
 // The Live page: the timing tower of the session that is on, from the server's own copy of F1's live timing
 // (server/live). The page loads the state as it stands, then follows the server's stream of changes. Outside a
@@ -531,6 +531,21 @@ function usePitDriver() {
   return [number, pick]
 }
 
+// Each car's recent pace, from the laps the stream has brought since the page opened (kept per session).
+function useRecentPaces(view) {
+  const key = view?.session?.key ?? null
+  const [laps, setLaps] = useState({ key, history: new Map() })
+  useEffect(() => {
+    if (!view) return
+    setLaps((current) => {
+      const base = current.key === key ? current.history : new Map()
+      const history = recordLaps(base, view)
+      return history === current.history && current.key === key ? current : { key, history }
+    })
+  }, [view, key])
+  return useMemo(() => recentPaces(laps.history), [laps])
+}
+
 const seconds = (value, typical) => (typical ? `about ${Math.round(value)} s` : `${value.toFixed(1)} s`)
 const nameOf = (view, number) => {
   const car = view.cars[number]
@@ -550,7 +565,7 @@ function costLine(board, losses, liveFlag, slow) {
 }
 
 // The picked driver's stop in words: where the car would come out, between whom, and how much room it has.
-function PitFocus({ view, row, board, onClear }) {
+function PitFocus({ view, row, board, later, onClear }) {
   const name = nameOf(view, row.number)
   const { rejoin } = row
   const parts = []
@@ -572,13 +587,41 @@ function PitFocus({ view, row, board, onClear }) {
   }
   return (
     <div className="pit-focus">
-      <p className="pit-focus-name">
-        <TeamDot team={{ colour: row.car.colour }} />
-        <span>{row.car.first} {row.car.last || row.car.code}</span>
-        <span className="pit-focus-now">P{row.car.position ?? '–'} now</span>
-      </p>
+      <div className="pit-focus-head">
+        <p className="pit-focus-name">
+          <TeamDot team={{ colour: row.car.colour }} />
+          <span>{row.car.first} {row.car.last || row.car.code}</span>
+          <span className="pit-focus-now">P{row.car.position ?? '–'} now</span>
+        </p>
+        <button type="button" className="text-button pit-focus-clear" onClick={onClear}>Clear</button>
+      </div>
       <p className="pit-focus-text">{parts.join(' ')}</p>
-      <button type="button" className="text-button pit-focus-clear" onClick={onClear}>Clear</button>
+      {later.length > 1 && <PitWindow car={row.car} later={later} />}
+    </div>
+  )
+}
+
+// Where a stop on this lap and each of the next would put the car, at every car's recent pace.
+function PitWindow({ car, later }) {
+  const best = Math.min(...later.map((item) => item.position))
+  const varies = later.some((item) => item.position !== best)
+  const known = Number.isFinite(car.laps)
+  const lapOf = (item) => (known ? car.laps + 1 + item.in : item.in === 0 ? 'Now' : `+${item.in}`)
+  return (
+    <div className="pit-window">
+      <p className="pit-window-title">{known ? 'Stopping at the end of lap' : 'Stopping this lap or later'}</p>
+      <ol className="pit-window-list">
+        {later.map((item) => {
+          const isBest = varies && item.position === best
+          return (
+            <li key={item.in} className={isBest ? 'pit-window-item is-best' : 'pit-window-item'}>
+              <span className="pit-window-lap">{known && <span className="sr-only">Lap </span>}{lapOf(item)}</span>
+              <span className="pit-window-pos">P{item.position}{isBest && <span className="sr-only">, the best of these</span>}</span>
+            </li>
+          )
+        })}
+      </ol>
+      <p className="pit-window-note">If every car keeps the pace of its last clean laps, with the stop at the end of each lap.</p>
     </div>
   )
 }
@@ -605,6 +648,14 @@ function PitBoard({ view, losses }) {
   const [slow, setSlow] = useState(0)
   const [picked, setPicked] = usePitDriver()
   const board = useMemo(() => liveBoard(view, losses, { extra: slow, neutral }), [view, losses, slow, neutral])
+  const paces = useRecentPaces(view)
+  const focus = board.rows.find((row) => row.number === picked) || null
+  // Later laps only on a green track: under a Safety Car or VSC the field closes up and no pace holds.
+  const focusNumber = focus?.number ?? null
+  const later = useMemo(
+    () => (focusNumber !== null && neutral === null ? liveWindow(view, losses, focusNumber, paces, { extra: slow }) : []),
+    [focusNumber, neutral, view, losses, paces, slow]
+  )
   if (board.rows.filter((row) => row.time !== null).length < 2) return null
 
   // A red flag is only offered while one is out: it makes every stop free, which is no question to ask.
@@ -614,7 +665,6 @@ function PitBoard({ view, losses }) {
     const next = value === 'green' ? null : value
     setWhatIf(next === liveFlag ? null : { neutral: next, against: liveFlag })
   }
-  const focus = board.rows.find((row) => row.number === picked) || null
   return (
     <section className="live-section pit-board" aria-labelledby="live-pitboard-title">
       <div className="pit-board-head">
@@ -647,7 +697,7 @@ function PitBoard({ view, losses }) {
       </div>
       <p className="pit-cost">{costLine(board, losses, liveFlag, slow)}</p>
 
-      {focus && <PitFocus view={view} row={focus} board={board} onClear={() => setPicked(null)} />}
+      {focus && <PitFocus view={view} row={focus} board={board} later={later} onClear={() => setPicked(null)} />}
 
       <div className="timing-board live-board">
         <table className="timing-table live-table pit-table">

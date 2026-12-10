@@ -8,6 +8,7 @@ import {
   formatDelta,
   formatGap,
   formatLapTime,
+  headToHead,
   indexSession,
   linearFit,
   neutralLaps,
@@ -203,6 +204,22 @@ describe('race order', () => {
     expect(neutralLaps(index).get(2)).toBeUndefined()
     // Without periods, the laps' own flags.
     expect([...stopNeutral(indexSession(raceFixture()))]).toEqual([[8, 'sc']])
+  })
+})
+
+// ---------- head to head ----------
+
+describe('head to head', () => {
+  test('how far each car was behind the reference at the end of each lap, until one of them stopped', () => {
+    const index = indexSession(raceFixture())
+    const versus = headToHead(index, 2, [2, 1, 3])
+    expect([...versus.keys()]).toEqual([1, 3])
+    // Car 1 runs 90 s laps against car 2's 91 s, then loses 20 s with its stop on laps 5 and 6.
+    expect(versus.get(1).slice(0, 4)).toEqual([[1, -1], [2, -2], [3, -3], [4, -4]])
+    expect(versus.get(1)[5]).toEqual([6, 14])
+    // Car 3 is a second a lap slower and stops after lap 7.
+    expect(versus.get(3)[6]).toEqual([7, 7])
+    expect(versus.get(3)[7]).toEqual([8, null])
   })
 })
 

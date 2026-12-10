@@ -295,6 +295,23 @@ export function raceHistory(index) {
   return history
 }
 
+// Head to head over a race: how far each car was behind `reference` as both crossed the line at the end of each
+// lap (minus: ahead), whatever their places. Map number -> [[lap, seconds or null]], null once either is out.
+export function headToHead(index, reference, numbers, ends = crossings(index)) {
+  const own = ends.get(reference) || new Map()
+  const result = new Map()
+  for (const number of numbers) {
+    if (number === reference) continue
+    const theirs = ends.get(number) || new Map()
+    const points = []
+    for (let lap = 1; lap <= index.lapCount; lap += 1) {
+      points.push([lap, own.has(lap) && theirs.has(lap) ? theirs.get(lap) - own.get(lap) : null])
+    }
+    result.set(number, points)
+  }
+  return result
+}
+
 // The first car to finish each lap: Map lap -> that row. A lapped car's lap 31 can run while the leader is on
 // lap 32, so "lap 31" is the leader's.
 function leaderLaps(index) {

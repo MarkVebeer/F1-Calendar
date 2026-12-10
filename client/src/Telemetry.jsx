@@ -317,7 +317,7 @@ function CompareSummary({ comparison, laps, onZoom }) {
     <p className="tm-summary">
       <strong>{driverLabel(faster.driver)}</strong>
       {total === 0 ? ' and ' : ' was '}
-      {total === 0 ? <strong>{driverLabel(slower.driver)}</strong> : <strong>{Math.abs(total).toFixed(3)} s faster</strong>}
+      {total === 0 ? <strong>{driverLabel(slower.driver)}</strong> : <strong>{`${Math.abs(total).toFixed(3)}\u00a0s faster`}</strong>}
       {total === 0 ? ' set the same time' : <> than {driverLabel(slower.driver)}</>}
       {lost.length > 0 && (
         <>
@@ -1181,8 +1181,8 @@ function StrategyView({ index, payload, route, onRoute }) {
   if (lapCount < 3) return <StatePanel title="Too few laps for a strategy">This race has too few laps on record.</StatePanel>
 
   const lossText = losses.typical
-    ? `A stop costs about ${losses.normal} s in a typical race; this circuit has no figure on record.`
-    : `A stop costs ${losses.normal.toFixed(1)} s here: ${losses.sc.toFixed(1)} s under the Safety Car and ${losses.vsc.toFixed(1)} s under the VSC.`
+    ? `A stop costs about ${losses.normal}\u00a0s in a typical race; this circuit has no figure on record.`
+    : `A stop costs ${losses.normal.toFixed(1)}\u00a0s here: ${losses.sc.toFixed(1)}\u00a0s under the Safety Car and ${losses.vsc.toFixed(1)}\u00a0s under the VSC.`
 
   return (
     <div className="tm-strategy">
@@ -1204,7 +1204,7 @@ function StrategyView({ index, payload, route, onRoute }) {
         {board.neutral === 'red'
           ? `The race was stopped at the end of lap ${lap}: everyone could change tyres in the pit lane for nothing.`
           : board.neutral
-            ? `The ${board.neutral === 'sc' ? 'Safety Car' : 'VSC'} was out at the end of lap ${lap}, so a stop then cost ${board.loss.toFixed(1)} s.`
+            ? `The ${board.neutral === 'sc' ? 'Safety Car' : 'VSC'} was out at the end of lap ${lap}, so a stop then cost ${board.loss.toFixed(1)}\u00a0s.`
             : ''}
       </p>
 
@@ -1352,8 +1352,8 @@ function StrategyView({ index, payload, route, onRoute }) {
               <>
                 <p className="tm-sim-result" role="status">
                   Finishes <strong>P{result.finish.position}</strong>
-                  {result.finish.ahead ? `, ${result.finish.ahead.gap.toFixed(1)} s behind ${driverLabel(index.drivers.get(result.finish.ahead.number))}` : ' in the lead'}
-                  {result.finish.behind && ` and ${result.finish.behind.gap.toFixed(1)} s ahead of ${driverLabel(index.drivers.get(result.finish.behind.number))}`}
+                  {result.finish.ahead ? `, ${result.finish.ahead.gap.toFixed(1)}\u00a0s behind ${driverLabel(index.drivers.get(result.finish.ahead.number))}` : ' in the lead'}
+                  {result.finish.behind && ` and ${result.finish.behind.gap.toFixed(1)}\u00a0s ahead of ${driverLabel(index.drivers.get(result.finish.behind.number))}`}
                   {result.actualFinish && <span className="tm-quiet"> · raced to P{result.actualFinish.position}</span>}
                 </p>
                 <LineKey items={[{ id: 'plan', label: 'This plan', colour: SERIES[0] }, { id: 'real', label: 'As raced', colour: MUTED, muted: true }]} />

@@ -546,7 +546,8 @@ function useRecentPaces(view) {
   return useMemo(() => recentPaces(laps.history), [laps])
 }
 
-const seconds = (value, typical) => (typical ? `about ${Math.round(value)} s` : `${value.toFixed(1)} s`)
+// A no-break space keeps a figure and its unit on one line.
+const seconds = (value, typical) => (typical ? `about ${Math.round(value)}\u00a0s` : `${value.toFixed(1)}\u00a0s`)
 const nameOf = (view, number) => {
   const car = view.cars[number]
   return car ? car.last || car.code || `#${number}` : `#${number}`
@@ -627,7 +628,7 @@ function PitWindow({ car, later }) {
 }
 
 function formatSeconds(value) {
-  return `${value.toFixed(1)} s`
+  return `${value.toFixed(1)}\u00a0s`
 }
 
 // The chances as tags. A cheap stop under the Safety Car or VSC, or a free one under a red flag, is every car's,
@@ -747,13 +748,13 @@ function PitBoard({ view, losses }) {
                     {row.rejoin ? (
                       <>
                         <span className="pit-strong">P{row.rejoin.position}</span>
-                        <span className="pit-sub">{row.rejoin.ahead ? `+${formatSeconds(row.rejoin.ahead.gap).replace(' s', '')} to ${codeOf(view, row.rejoin.ahead.number)}` : 'in front'}</span>
+                        <span className="pit-sub">{row.rejoin.ahead ? `+${row.rejoin.ahead.gap.toFixed(1)} to ${codeOf(view, row.rejoin.ahead.number)}` : 'in front'}</span>
                       </>
                     ) : '–'}
                   </td>
                   <td className="t-num col-wide">
                     {row.rejoin?.margin !== null && row.rejoin?.margin !== undefined && board.neutral !== 'red'
-                      ? <span className={row.rejoin.margin >= 0 ? 'pit-room' : 'pit-room pit-room--short'}>{row.rejoin.margin >= 0 ? '+' : '−'}{formatSeconds(Math.abs(row.rejoin.margin)).replace(' s', '')}</span>
+                      ? <span className={row.rejoin.margin >= 0 ? 'pit-room' : 'pit-room pit-room--short'}>{row.rejoin.margin >= 0 ? '+' : '−'}{Math.abs(row.rejoin.margin).toFixed(1)}</span>
                       : ''}
                   </td>
                   <td className="col-wide">

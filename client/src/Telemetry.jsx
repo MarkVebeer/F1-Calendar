@@ -4,7 +4,7 @@ import './results.css'
 import './live.css'
 import './telemetry.css'
 import BuildInfo from './BuildInfo'
-import Sheet from './Sheet'
+import Sheet, { afterSheetEntry } from './Sheet'
 import SiteHeader from './SiteHeader'
 import SettingsSheet from './SettingsSheet'
 import { useTheme } from './theme'
@@ -502,8 +502,10 @@ function CompareView({ base, index, payload, route, onRoute }) {
   const remove = (key) => setLaps(chosen.filter((item) => `${item.number}.${item.lap}` !== key))
   const add = (item) => {
     if (chosen.length >= MAX_LAPS) return
-    setLaps([...chosen, item])
+    const next = [...chosen, item]
     setPickerOpen(false)
+    // The picker's sheet goes back off its own history entry as it closes: the new address goes on the one under it.
+    afterSheetEntry(() => setLaps(next))
   }
   const makeReference = (key) => setLaps([...chosen.filter((item) => `${item.number}.${item.lap}` === key), ...chosen.filter((item) => `${item.number}.${item.lap}` !== key)])
 

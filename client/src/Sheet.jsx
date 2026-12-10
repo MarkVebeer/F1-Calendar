@@ -35,6 +35,30 @@ if (canHoldScroll) {
   })
 }
 
+// A sheet closed by its page (a pick, ✕) goes back off its own history entry to the one under it, so an address
+// the page sets while the sheet is still open would be set on the sheet's entry and leave with it. A page that
+// changes its address with a choice made in a sheet does so here: `then` runs once the sheet's entry is gone, or
+// right away when no sheet's entry is on top.
+export function afterSheetEntry(then) {
+  const key = typeof history !== 'undefined' ? history.state?.f1Sheet : undefined
+  if (!key) {
+    then()
+    return
+  }
+  let timer = null
+  const finish = () => {
+    window.removeEventListener('popstate', onPopState)
+    clearTimeout(timer)
+    then()
+  }
+  const onPopState = () => {
+    if (history.state?.f1Sheet !== key) finish()
+  }
+  window.addEventListener('popstate', onPopState)
+  // Should the browser not go back, the choice still lands.
+  timer = setTimeout(finish, 1000)
+}
+
 const root = () => document.documentElement
 
 function syncPageDim() {

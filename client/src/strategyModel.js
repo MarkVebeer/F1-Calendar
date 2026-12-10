@@ -338,14 +338,21 @@ export function liveOrder(view) {
   return rows
 }
 
-// The live pit board: where each running car would rejoin if it stopped now. The stop costs the circuit's
-// figure for the flag that is out (nothing under a red flag) plus `extra` seconds for a slow stop. Each row:
-// { number, pos, group, time, car, tyre: { compound, age, fresh }, rejoin: { position, lost, ahead, behind,
-// traffic, margin }, chances, undercutOn }. margin: how much more the stop could cost before losing a place
-// (minus: how much it is short).
-export function liveBoard(view, losses, { extra = 0 } = {}) {
+// The flag that sets what a stop costs on the live page: 'sc', 'vsc', 'red', or null for a green track.
+export function liveNeutral(view) {
   const flag = view?.track?.flag
-  const neutral = flag === 'sc' || flag === 'vsc' || flag === 'red' ? flag : null
+  if (view?.status === 'suspended') return 'red'
+  return flag === 'sc' || flag === 'vsc' || flag === 'red' ? flag : null
+}
+
+// The live pit board: where each running car would rejoin if it stopped now. The stop costs the circuit's
+// figure for the flag that is out (nothing under a red flag), or for `neutral` when given (a what-if: 'sc',
+// 'vsc', 'red' or null for green), plus `extra` seconds for a slow stop. Each row: { number, pos, group, time,
+// car, tyre: { compound, age, fresh }, rejoin: { position, lost, ahead, behind, traffic, chaser, margin }, chances,
+// undercutOn }. chaser: the car right behind on the road now; margin: how much more the stop could cost before
+// it passes (minus: how much the stop is short of keeping the place).
+export function liveBoard(view, losses, { extra = 0, neutral: asked } = {}) {
+  const neutral = asked === undefined ? liveNeutral(view) : asked
   const loss = lossFor(losses, neutral) + (neutral === 'red' ? 0 : extra)
   const rows = liveOrder(view)
   const tyreOf = (car) => (car.tyre?.compound ? { compound: car.tyre.compound.toLowerCase(), age: car.tyre.laps ?? null, fresh: Boolean(car.tyre.fresh) } : null)
@@ -366,7 +373,8 @@ export function liveBoard(view, losses, { extra = 0 } = {}) {
         lost: position - (index + 1),
         ahead: aheadList[0] ? { number: aheadList[0].number, gap: projected - aheadList[0].time } : null,
         behind: behindList[0] ? { number: behindList[0].number, gap: behindList[0].time - projected } : null,
-        traffic: neutral !== 'red' && Boolean((aheadList[0] && projected - aheadList[0].time < TRAFFIC) || (behindList[0] && behindList[0].time - projected < TRAFFIC)),
+        traffic: neutral !== 'red' && Boolean(aheadList[0] && projected - aheadList[0].time < TRAFFIC),
+        chaser: next ? { number: next.number, gap: next.time - row.time } : null,
         margin: next ? next.time - row.time - loss : null
       }
       const chances = []

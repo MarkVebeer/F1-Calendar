@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { liveBoard, liveOrder, parseLiveGap } from './strategyModel'
+import { liveBoard, liveNeutral, liveOrder, parseLiveGap } from './strategyModel'
 
 const LOSSES = { normal: 22, sc: 13, vsc: 15, typical: false }
 
@@ -67,6 +67,9 @@ describe('live pit board', () => {
     // Car 16 has 26.5 s to the car behind: a free stop with 4.5 s to spare.
     expect(row('16').rejoin).toMatchObject({ position: 3, lost: 0 })
     expect(row('16').rejoin.margin).toBeCloseTo(4.5, 6)
+    expect(row('16').rejoin.chaser.number).toBe('81')
+    expect(row('16').rejoin.chaser.gap).toBeCloseTo(26.5, 6)
+    expect(row('44').rejoin.chaser).toBeNull()
     expect(row('16').chances).toEqual(['free'])
 
     // Car 4 is 2.1 s behind the leader on younger tyres than the leader's: an undercut.
@@ -95,6 +98,21 @@ describe('live pit board', () => {
     const slow = liveBoard(liveView(), LOSSES, { extra: 3 })
     expect(slow.loss).toBe(25)
     expect(slow.rows.find((item) => item.number === '16').rejoin.margin).toBeCloseTo(1.5, 6)
+  })
+
+  test('a what-if flag prices the stop as if it were out, whatever the track shows', () => {
+    const whatIf = liveBoard(liveView(), LOSSES, { neutral: 'vsc' })
+    expect(whatIf.neutral).toBe('vsc')
+    expect(whatIf.loss).toBe(15)
+    const green = liveBoard(liveView('sc'), LOSSES, { neutral: null })
+    expect(green.neutral).toBeNull()
+    expect(green.loss).toBe(22)
+  })
+
+  test('the flag in force: a yellow is a green for a stop, a suspended race is a red flag', () => {
+    expect(liveNeutral(liveView('yellow'))).toBeNull()
+    expect(liveNeutral(liveView('vsc'))).toBe('vsc')
+    expect(liveNeutral({ ...liveView('green'), status: 'suspended' })).toBe('red')
   })
 
   test('a car in the pit lane has no rejoin of its own', () => {

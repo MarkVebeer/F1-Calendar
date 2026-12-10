@@ -623,7 +623,11 @@ function CompareView({ base, index, payload, route, onRoute }) {
               {zoom ? (
                 <button type="button" className="tm-text-button" onClick={() => setZoom(null)}>Whole lap</button>
               ) : (
-                <span className="tm-hint">Drag across a chart to zoom</span>
+                <span className="tm-hint">
+                  {/* Touch screens tap a chart to read it, so zooming goes through the corner names instead. */}
+                  <span className="tm-hint-mouse">Drag across a chart to zoom</span>
+                  <span className="tm-hint-touch">Tap a corner name to zoom in</span>
+                </span>
               )}
             </div>
             {scaled.length > 1 && (

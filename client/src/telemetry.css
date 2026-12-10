@@ -126,6 +126,20 @@
   color: var(--text-3);
 }
 
+.tm-hint-touch {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .tm-hint-mouse {
+    display: none;
+  }
+
+  .tm-hint-touch {
+    display: inline;
+  }
+}
+
 .tm-hint {
   font-size: 0.75rem;
   color: var(--text-3);

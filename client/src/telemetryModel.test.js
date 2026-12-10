@@ -13,6 +13,7 @@ import {
   neutralLaps,
   orderAt,
   parseTelemetryRoute,
+  sessionPace,
   sessionTable,
   stintPace,
   stopNeutral,
@@ -202,6 +203,54 @@ describe('race order', () => {
     expect(neutralLaps(index).get(2)).toBeUndefined()
     // Without periods, the laps' own flags.
     expect([...stopNeutral(indexSession(raceFixture()))]).toEqual([[8, 'sc']])
+  })
+})
+
+// ---------- pace over a session ----------
+
+describe('session pace', () => {
+  test('race pace: the median of the clean laps, so stops, the Safety Car and lap 1 do not count', () => {
+    const pace = sessionPace(indexSession(raceFixture()))
+    expect(pace.map((row) => [row.number, row.pos, row.pace, row.laps])).toEqual([[1, 1, 90, 6], [2, 2, 91, 8], [3, 3, 92, 6]])
+    expect(pace[1].gap).toBe(1)
+    expect(pace[0].compounds).toEqual(['medium', 'hard'])
+    expect(pace[0].spread).toBe(0)
+  })
+
+  test('practice long runs: five clean laps in a row on one set, without the cool-down laps', () => {
+    const laps = []
+    let start = 0
+    const add = (number, lap, time, extra) => {
+      laps.push(lapRow(number, lap, start, time, extra))
+      start += time
+    }
+    // Car 1: a qualifying run on softs (out, push, cool-down, in), then seven laps on mediums.
+    add(1, 1, 100, { out: true })
+    add(1, 2, 80)
+    add(1, 3, 95)
+    add(1, 4, 96, { in: true })
+    add(1, 5, 100, { out: true })
+    ;[86, 86.2, 86.4, 86.6, 86.8, 87, 87.2].forEach((time, offset) => add(1, 6 + offset, time))
+    add(1, 13, 99, { in: true })
+    // Car 2: only push laps with cool-downs between them, never five in a row.
+    start = 0
+    add(2, 1, 100, { out: true })
+    ;[80.5, 95, 80.7, 95, 80.9, 95, 81].forEach((time, offset) => add(2, 2 + offset, time))
+    const index = indexSession({
+      session: { kind: 'practice' },
+      drivers: [1, 2].map((number) => ({ number, code: `D${number}`, team: null })),
+      laps,
+      stints: [
+        { number: 1, stint: 1, compound: 'soft', from: 1, to: 4, age: 0 },
+        { number: 1, stint: 2, compound: 'medium', from: 5, to: 13, age: 0 },
+        { number: 2, stint: 1, compound: 'soft', from: 1, to: 8, age: 0 }
+      ],
+      pits: [],
+      periods: []
+    })
+    const pace = sessionPace(index)
+    expect(pace[0]).toMatchObject({ number: 1, pos: 1, pace: 86.6, laps: 7, compounds: ['medium'] })
+    expect(pace[1]).toMatchObject({ number: 2, pos: null, pace: null, gap: null })
   })
 })
 

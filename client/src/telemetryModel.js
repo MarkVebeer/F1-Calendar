@@ -366,6 +366,59 @@ export function stintPace(index) {
   return result.sort((a, b) => a.number - b.number || a.from - b.from)
 }
 
+const PACE_LAPS = 5
+
+// Each car's pace over the session as a whole rather than over its best lap: the median of its clean laps within
+// 107% of its best clean one. In practice only long runs count, five or more clean laps in a row on one set, each
+// within 4% of that set's best, which is how teams try race pace on a Friday: qualifying runs and cool-down laps
+// do not. [{ number, driver, pace, gap, spread, laps, compounds, pos }], fastest first; a car with fewer than five
+// such laps has no pace and comes last, without a pos.
+export function sessionPace(index) {
+  const longRuns = index.kind === 'practice'
+  const rows = []
+  for (const [number, list] of index.laps) {
+    const clean = list.filter(isClean)
+    const stints = index.stints.get(number) || []
+    const inStint = (row, stint) => row.lap >= stint.from && (stint.to === null || row.lap <= stint.to)
+    let kept = []
+    if (longRuns) {
+      for (const stint of stints) {
+        const laps = clean.filter((row) => inStint(row, stint))
+        if (laps.length === 0) continue
+        const best = Math.min(...laps.map((row) => row.time))
+        let run = []
+        const close = () => {
+          if (run.length >= PACE_LAPS) kept.push(...run)
+          run = []
+        }
+        for (const row of laps) {
+          const quick = row.time <= best * 1.04
+          if (!quick || (run.length > 0 && row.lap !== run[run.length - 1].lap + 1)) close()
+          if (quick) run.push(row)
+        }
+        close()
+      }
+    } else {
+      const best = clean.length ? Math.min(...clean.map((row) => row.time)) : null
+      kept = best === null ? [] : clean.filter((row) => row.time <= best * 1.07)
+    }
+    const times = kept.map((row) => row.time)
+    const enough = times.length >= PACE_LAPS
+    const compounds = stints.filter((stint) => kept.some((row) => inStint(row, stint))).map((stint) => stint.compound)
+    rows.push({
+      number,
+      driver: index.drivers.get(number),
+      pace: enough ? median(times) : null,
+      spread: enough ? standardDeviation(times) : null,
+      laps: times.length,
+      compounds: [...new Set(compounds)]
+    })
+  }
+  rows.sort((a, b) => (a.pace ?? Infinity) - (b.pace ?? Infinity) || a.number - b.number)
+  const leader = rows[0]?.pace ?? null
+  return rows.map((row, position) => ({ ...row, pos: row.pace !== null ? position + 1 : null, gap: row.pace !== null && leader !== null ? row.pace - leader : null }))
+}
+
 // ---------- laps compared along the distance ----------
 
 // The index of the last sample at or before `value` in an ascending list.

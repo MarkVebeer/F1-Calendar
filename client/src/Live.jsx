@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './calendar.css'
 import './results.css'
 import './live.css'
@@ -17,6 +17,7 @@ import F1tvSheet, { F1TV_STATUS } from './F1tvConnect'
 import { dismissArrival, onArrival, takeArrival, useF1tvToken } from './f1tv'
 import { carRunning, useF1tv } from './f1tvFeed'
 import { STREAM_SILENT_MS, playQueue, carState, compound, gapText, intervalText, lapTone, liveFreshness, pitStops, progressLine, stintText, strategyLaps, trackTone } from './liveModel'
+import { liveBoard, liveNeutral, pitLosses } from './strategyModel'
 
 // The Live page: the timing tower of the session that is on, from the server's own copy of F1's live timing
 // (server/live). The page loads the state as it stands, then follows the server's stream of changes. Outside a
@@ -474,6 +475,253 @@ function TimingTower({ view }) {
   )
 }
 
+// ---------- if they stopped now ----------
+
+const PIT_DRIVER_KEY = 'f1-calendar:pit-driver'
+const MAX_SLOW_S = 10
+const FLAG_LONG = { sc: 'Safety Car', vsc: 'Virtual Safety Car' }
+const CHANCE_TEXT = { free: 'Free stop', undercut: 'Undercut' }
+const TYPICAL_LOSSES = pitLosses(null)
+// The flags a stop can be priced under, short enough for four to sit side by side on a phone.
+const PIT_FLAGS = [['green', 'Green', 'Green flag'], ['sc', 'SC', 'Safety Car'], ['vsc', 'VSC', 'Virtual Safety Car'], ['red', 'Red', 'Red flag']]
+
+// The circuit's pit stop costs (MultiViewer's figures, through the server), or a typical race's when the
+// circuit has none or the answer fails; null while the answer is on its way.
+function usePitLosses(session) {
+  const circuitKey = Number.isFinite(session?.circuitKey) ? session.circuitKey : null
+  const startsAt = Date.parse(session?.startsAt)
+  const season = Number.isFinite(startsAt) ? new Date(startsAt).getUTCFullYear() : null
+  const id = circuitKey !== null && season ? `${circuitKey}/${season}` : null
+  const [answer, setAnswer] = useState({ id: null, losses: null })
+  useEffect(() => {
+    if (!id) return undefined
+    let cancelled = false
+    fetch(`/api/telemetry/circuit/${circuitKey}?season=${season}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .catch(() => null)
+      .then((data) => {
+        if (!cancelled) setAnswer({ id, losses: pitLosses(data) })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [id])
+  if (!id) return TYPICAL_LOSSES
+  return answer.id === id ? answer.losses : null
+}
+
+// The driver picked on the board, kept for the next visit: fans tend to follow one car.
+function usePitDriver() {
+  const [number, setNumber] = useState(() => {
+    try {
+      return localStorage.getItem(PIT_DRIVER_KEY)
+    } catch {
+      return null
+    }
+  })
+  const pick = (value) => {
+    setNumber(value)
+    try {
+      if (value) localStorage.setItem(PIT_DRIVER_KEY, value)
+      else localStorage.removeItem(PIT_DRIVER_KEY)
+    } catch {
+      // Private mode: the pick lasts for this visit.
+    }
+  }
+  return [number, pick]
+}
+
+const seconds = (value, typical) => (typical ? `about ${Math.round(value)} s` : `${value.toFixed(1)} s`)
+const nameOf = (view, number) => {
+  const car = view.cars[number]
+  return car ? car.last || car.code || `#${number}` : `#${number}`
+}
+const codeOf = (view, number) => view.cars[number]?.code || nameOf(view, number)
+
+// What a stop costs on the board as set: the flag out now or the one asked about, and a slow stop's extra.
+function costLine(board, losses, liveFlag, slow) {
+  const cost = seconds(board.loss, losses.typical)
+  const slowText = slow > 0 && board.neutral !== 'red' ? `, ${slow} s of it for a slow stop` : ''
+  let line
+  if (board.neutral === 'red') line = 'The race is stopped: every car may change tyres in the pit lane for nothing, so a stop costs no place.'
+  else if (board.neutral === liveFlag) line = board.neutral ? `The ${FLAG_LONG[board.neutral]} is out, so a stop costs ${cost}${slowText}.` : `A stop costs ${cost} here${slowText}.`
+  else line = board.neutral ? `If the ${FLAG_LONG[board.neutral]} came out now, a stop would cost ${cost}${slowText}.` : `On a green track a stop would cost ${cost}${slowText}.`
+  return losses.typical ? `${line} This circuit has no figure on record, so these are a typical race’s.` : line
+}
+
+// The picked driver's stop in words: where the car would come out, between whom, and how much room it has.
+function PitFocus({ view, row, board, onClear }) {
+  const name = nameOf(view, row.number)
+  const { rejoin } = row
+  const parts = []
+  if (!rejoin) {
+    parts.push(row.car.inPit ? `${name} is in the pit lane now.` : `${name} has no gap on the timing screen yet.`)
+  } else {
+    const around = [
+      rejoin.ahead ? `${formatSeconds(rejoin.ahead.gap)} behind ${nameOf(view, rejoin.ahead.number)}` : 'in front',
+      rejoin.behind ? `${formatSeconds(rejoin.behind.gap)} ahead of ${nameOf(view, rejoin.behind.number)}` : null
+    ].filter(Boolean).join(' and ')
+    parts.push(`A stop now puts ${name} out in P${rejoin.position}, ${around}${rejoin.traffic ? ': into traffic' : ''}.`)
+    if (board.neutral !== 'red' && rejoin.chaser) {
+      const chaser = nameOf(view, rejoin.chaser.number)
+      parts.push(rejoin.margin >= 0
+        ? `${chaser} is ${formatSeconds(rejoin.chaser.gap)} behind: ${formatSeconds(rejoin.margin)} to spare.`
+        : `${chaser} is ${formatSeconds(rejoin.chaser.gap)} behind: ${formatSeconds(-rejoin.margin)} short of keeping P${row.car.position ?? ''}.`)
+    }
+    if (row.undercutOn) parts.push(`Close enough to undercut ${nameOf(view, row.undercutOn)}, whose tyres are at least as old.`)
+  }
+  return (
+    <div className="pit-focus">
+      <p className="pit-focus-name">
+        <TeamDot team={{ colour: row.car.colour }} />
+        <span>{row.car.first} {row.car.last || row.car.code}</span>
+        <span className="pit-focus-now">P{row.car.position ?? '–'} now</span>
+      </p>
+      <p className="pit-focus-text">{parts.join(' ')}</p>
+      <button type="button" className="text-button pit-focus-clear" onClick={onClear}>Clear</button>
+    </div>
+  )
+}
+
+function formatSeconds(value) {
+  return `${value.toFixed(1)} s`
+}
+
+// The chances as tags. A cheap stop under the Safety Car or VSC, or a free one under a red flag, is every car's,
+// so the cost line says it once.
+function chanceTags(row, view, neutral) {
+  const tags = row.chances
+    .filter((chance) => chance !== 'cheap' && !(chance === 'free' && neutral === 'red'))
+    .map((chance) => (chance === 'undercut' ? `Undercut on ${codeOf(view, row.undercutOn)}` : CHANCE_TEXT[chance]))
+  if (row.rejoin?.traffic) tags.push('Into traffic')
+  return tags
+}
+
+function PitBoard({ view, losses }) {
+  const liveFlag = liveNeutral(view)
+  // A what-if flag holds only while the real one stays as it was: when the track changes, the board does too.
+  const [whatIf, setWhatIf] = useState(null)
+  const neutral = whatIf && whatIf.against === liveFlag ? whatIf.neutral : liveFlag
+  const [slow, setSlow] = useState(0)
+  const [picked, setPicked] = usePitDriver()
+  const board = useMemo(() => liveBoard(view, losses, { extra: slow, neutral }), [view, losses, slow, neutral])
+  if (board.rows.filter((row) => row.time !== null).length < 2) return null
+
+  // A red flag is only offered while one is out: it makes every stop free, which is no question to ask.
+  const flags = PIT_FLAGS.filter(([value]) => value !== 'red' || liveFlag === 'red')
+  const shownFlag = neutral || 'green'
+  const choose = (value) => {
+    const next = value === 'green' ? null : value
+    setWhatIf(next === liveFlag ? null : { neutral: next, against: liveFlag })
+  }
+  const focus = board.rows.find((row) => row.number === picked) || null
+  return (
+    <section className="live-section pit-board" aria-labelledby="live-pitboard-title">
+      <div className="pit-board-head">
+        <h2 id="live-pitboard-title" className="live-section-title">If they stopped now</h2>
+        {neutral !== liveFlag && <span className="tag">What if</span>}
+      </div>
+      <div className="pit-controls">
+        <div className="pit-control">
+          <span className="pit-control-label" id="pit-flag-label">Flag</span>
+          <div className={`segmented segmented--${flags.length} pit-flags`} role="radiogroup" aria-labelledby="pit-flag-label">
+            {flags.map(([value, label, long]) => {
+              const now = (liveFlag || 'green') === value
+              return (
+                <label key={value} className={now ? 'segment pit-flag--now' : 'segment'} title={now ? `${long}, out now` : long}>
+                  <input type="radio" name="pit-flag" value={value} checked={shownFlag === value} onChange={() => choose(value)} aria-label={now ? `${long}, out now` : long} />
+                  <span>{label}</span>
+                </label>
+              )
+            })}
+          </div>
+        </div>
+        <div className="pit-control">
+          <span className="pit-control-label" id="pit-slow-label">Slow stop</span>
+          <div className="pit-stepper" role="group" aria-labelledby="pit-slow-label">
+            <button type="button" className="icon-button live-delay-step" onClick={() => setSlow(Math.max(0, slow - 1))} disabled={slow <= 0 || neutral === 'red'} aria-label="One second less">{'−'}</button>
+            <output className="pit-stepper-value" aria-live="polite">{slow ? `+${slow} s` : 'None'}</output>
+            <button type="button" className="icon-button live-delay-step" onClick={() => setSlow(Math.min(MAX_SLOW_S, slow + 1))} disabled={slow >= MAX_SLOW_S || neutral === 'red'} aria-label="One second more">+</button>
+          </div>
+        </div>
+      </div>
+      <p className="pit-cost">{costLine(board, losses, liveFlag, slow)}</p>
+
+      {focus && <PitFocus view={view} row={focus} board={board} onClear={() => setPicked(null)} />}
+
+      <div className="timing-board live-board">
+        <table className="timing-table live-table pit-table">
+          <caption className="sr-only">Where each car would rejoin if it stopped now, from the gaps on the timing screen</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="t-pos"><abbr title="Position">Pos</abbr></th>
+              <th scope="col">Driver</th>
+              <th scope="col" className="col-wide">Tyre</th>
+              <th scope="col" className="t-figure col-wide">Gap</th>
+              <th scope="col" className="t-figure">Rejoins</th>
+              <th scope="col" className="t-num col-wide"><abbr title="How much longer the stop could take before the car behind gets by (minus: how much it is short)">Room</abbr></th>
+              <th scope="col" className="col-wide">Chance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {board.rows.map((row, index) => {
+              const position = row.car.position ?? index + 1
+              const isPicked = row.number === picked
+              const tags = chanceTags(row, view, board.neutral)
+              const state = carState(row.car, 'race')
+              return (
+                <tr key={row.number} className={isPicked ? 'is-picked' : undefined}>
+                  <td className="t-pos">{position}</td>
+                  <th scope="row" className="t-name">
+                    <span className="name-cell">
+                      <TeamDot team={{ colour: row.car.colour }} />
+                      <span className="name-text">
+                        <span className="name-main">
+                          <button type="button" className="pit-name-button" aria-pressed={isPicked} onClick={() => setPicked(isPicked ? null : row.number)}>
+                            <span className="live-first">{row.car.first}&nbsp;</span>{row.car.last || row.car.code}
+                          </button>
+                          {state && <span className={`car-state car-state--${state.key}`}>{state.label}</span>}
+                        </span>
+                        {/* Phones have no Tyre, Gap or Chance columns: they go under the name. */}
+                        <span className="name-sub pit-name-sub">
+                          <Tyre tyre={row.car.tyre} />
+                          <span>{gapText(row.car, position)}</span>
+                        </span>
+                        {tags.length > 0 && <span className="col-narrow pit-chance-line">{tags.join(' · ')}</span>}
+                      </span>
+                    </span>
+                  </th>
+                  <td className="t-tyre col-wide"><Tyre tyre={row.car.tyre} /></td>
+                  <td className="t-figure col-wide">{gapText(row.car, position)}</td>
+                  <td className="t-figure">
+                    {row.rejoin ? (
+                      <>
+                        <span className="pit-strong">P{row.rejoin.position}</span>
+                        <span className="pit-sub">{row.rejoin.ahead ? `+${formatSeconds(row.rejoin.ahead.gap).replace(' s', '')} to ${codeOf(view, row.rejoin.ahead.number)}` : 'in front'}</span>
+                      </>
+                    ) : '–'}
+                  </td>
+                  <td className="t-num col-wide">
+                    {row.rejoin?.margin !== null && row.rejoin?.margin !== undefined && board.neutral !== 'red'
+                      ? <span className={row.rejoin.margin >= 0 ? 'pit-room' : 'pit-room pit-room--short'}>{row.rejoin.margin >= 0 ? '+' : '−'}{formatSeconds(Math.abs(row.rejoin.margin)).replace(' s', '')}</span>
+                      : ''}
+                  </td>
+                  <td className="col-wide">
+                    {tags.map((tag) => <span key={tag} className="tag">{tag}</span>)}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="pit-note">
+        From the gaps on the timing screen as they stand, with the circuit’s pit lane loss for the flag. Rejoins: the place after a stop now, and the gap to the car ahead then. Room: how much longer the stop could take before the car behind gets by. Free stop: no place lost. Undercut: within 2.5 s of the car ahead, both on tyres at least 8 laps old. Into traffic: out within 1.5 s behind another car. Pick a driver to follow their stop.
+      </p>
+    </section>
+  )
+}
+
 // Lap numbers along the strategy chart: every 10 laps, or every 5 in a short session.
 function lapTicks(total) {
   const step = total > 30 ? 10 : 5
@@ -682,6 +930,8 @@ export default function Live() {
   // as the TV delay; only the notes about the connection keep to the real time.
   const shownNowMs = clockNowMs - delayMs
   const shownOffsetMs = clockOffsetMs - delayMs
+  // The pit stop costs for the board, asked once per race.
+  const pitLossesShown = usePitLosses(view?.session?.kind === 'race' ? view.session : null)
 
   useEffect(() => {
     document.body.classList.add('cal-body')
@@ -768,6 +1018,9 @@ export default function Live() {
             <TimingTower view={view} />
             <LiveMap view={view} clockOffsetMs={shownOffsetMs} delayMs={delayMs} f1tv={f1tv} onConnect={() => setF1tvOpen(true)} />
             {f1tv.carData && <CarData view={view} carData={f1tv.carData} />}
+            {view.session?.kind === 'race' && (view.status === 'running' || view.status === 'suspended') && pitLossesShown && (
+              <PitBoard view={view} losses={pitLossesShown} />
+            )}
             <Strategy view={view} />
             <div className="live-columns">
               <PitStops view={view} />

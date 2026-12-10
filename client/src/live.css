@@ -952,3 +952,208 @@
   color: var(--text-3);
   font-size: 0.8125rem;
 }
+
+/* ---------- if they stopped now ---------- */
+
+.pit-board-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pit-board-head .live-section-title {
+  margin: 0;
+}
+
+.pit-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 24px;
+}
+
+.pit-control {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pit-control-label {
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.pit-flags {
+  width: min(100%, 320px);
+}
+
+.pit-flags .segment > span {
+  grid-auto-flow: column;
+  gap: 6px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+/* The flag that is out now carries the site's live dot. */
+.pit-flag--now > span::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--live);
+}
+
+.pit-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+}
+
+.pit-stepper-value {
+  min-width: 4.5em;
+  font-size: 0.875rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.pit-cost {
+  max-width: 68ch;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+/* The picked driver's stop in words. */
+.pit-focus {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+}
+
+.pit-focus-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-weight: 700;
+}
+
+.pit-focus-now {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.pit-focus-text {
+  grid-column: 1 / -1;
+  max-width: 68ch;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal .pit-focus-clear {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  margin: -6px -6px -6px 0;
+}
+
+.pit-table tr.is-picked > * {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+.cal .pit-name-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  margin: -6px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cal .pit-name-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.pit-strong {
+  display: block;
+  font-weight: 700;
+}
+
+.pit-sub {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.pit-room {
+  font-weight: 600;
+}
+
+.pit-room--short {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.pit-table .tag {
+  margin: 1px 4px 1px 0;
+  white-space: nowrap;
+}
+
+/* Phones: the tyre and gap under the name, then the chances. */
+.pit-name-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pit-name-sub .tyre {
+  gap: 3px;
+}
+
+.pit-name-sub .tyre-badge {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+  font-size: 0.5625rem;
+}
+
+.pit-name-sub .tyre-laps {
+  min-width: 0;
+  font-size: 0.75rem;
+}
+
+.pit-chance-line {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pit-note {
+  max-width: 72ch;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--text-3);
+}

@@ -1,6 +1,6 @@
 # F1 Calendar
 
-A self-hosted Formula 1 calendar with a web frontend and Discord notifications. It follows the official F1 calendar feed, shows every weekend with its own track drawing, keeps the results and championship standings of every session since 2023, and can post session reminders and weather forecasts to your Discord servers.
+A self-hosted Formula 1 calendar with a web frontend and Discord notifications. It follows the official F1 calendar feed, shows every weekend with its own track drawing, keeps the results and championship standings of every session since 2023, follows every session live, compares laps and race strategies from the telemetry, and can post session reminders and weather forecasts to your Discord servers.
 
 The website, API, background jobs and Discord bot all run in a single [Bun](https://bun.sh) process backed by SQLite, so there is nothing else to host.
 
@@ -47,10 +47,19 @@ The website, API, background jobs and Discord bot all run in a single [Bun](http
 - A track map with estimated car positions, clearly labelled as estimates (see below).
 - With the visitor's own F1 TV connected in their browser: real car positions on the map, and each car's speed, gear, throttle, brake and RPM.
 - The session's flag (green, yellow, Safety Car, VSC, red), the lap count or the session clock, the weather, and race control messages.
+- In a race, **If they stopped now**: where each car would rejoin after a pit stop at that moment, the gap to the car ahead then, how much room it has to the car behind, and who could stop for free or undercut the car ahead. The stop costs the circuit's pit lane loss for the flag that is out; a what-if switch prices it under a Safety Car or VSC instead, and a slow stop adds seconds. A picked driver's stop is said in words, with where a stop on each of the next five laps would put them at every car's recent pace.
 - While a session runs, the Live switch in the header carries a pulsing dot on every page.
 - A TV delay slider (up to 2 minutes, kept in the browser): the timing runs ahead of the TV picture, so the whole page (timing, clock, map, F1 TV data) can be played that far behind to give nothing away early. The server keeps the last two minutes of changes, so a delayed page starts at once.
 - The server keeps one connection to Formula 1's public live timing feed and passes changes on to every visitor, so the number of visitors does not change what is asked of F1. It only connects from 15 minutes before a session until it is over.
-- Only the data anyone can read without an account is used. Car positions and telemetry need an F1 TV subscription, and this server never uses one.
+- Only the data anyone can read without an account is used. Live car positions and live car data need an F1 TV subscription, and this server never uses one.
+
+**Telemetry**
+- A **Telemetry** page for every session since 2023: pick a weekend and a session, then up to three laps by any drivers. Every view has its own link to share, for example `/telemetry#/2024/interlagos/race/strategy?lap=31&car=4`.
+- **Compare**: speed, throttle, brake, gear, engine speed and DRS along the lap, the time gained or lost against the reference lap metre by metre, the track map coloured by who was quicker in each mini-sector, sector and speed trap figures, and corner by corner minimum speed, braking point and time. A sentence up top names the corners that decided it. Drag across a chart with the mouse to zoom.
+- **Session**: every lap time through the session with pit stops, Safety Cars and red flags marked, the fastest laps, and each driver's stints with how much the tyres fell off per lap.
+- **Strategy** (races): at the end of any lap, where every car would rejoin after a stop and who could stop for free or undercut the car ahead; one driver's pit window over the whole race; and a simulator that replays the rest of the race with another plan for that driver. It uses the driver's own laps, moved by what the tyres were worth in that race, and keeps the car's place in the queue behind a Safety Car. Run with the real plan, it gives the real result.
+- **Season**: points through the season, each team's qualifying pace round by round as a heat map, and teammates head to head in qualifying, races and points.
+- A session's laps and car data come from OpenF1 the first time anyone opens it (a few seconds), and from the database after that. Each visitor can start 60 such downloads per 10 minutes, and no more than one request goes to OpenF1 at a time; anything already stored is always served.
 
 **Tracks**
 - Draws every circuit as its own SVG and PNG, served from the app itself.
@@ -81,6 +90,9 @@ Jolpica API ──┬── every 15 min ──▶ classifications + standings �
 OpenF1 API ───┘
 
 F1 live timing ── during sessions ──▶ one feed connection ──▶ memory ──▶ /api/live, /api/live/stream (to every visitor)
+
+OpenF1 API ──── first visit to a session ──▶ laps, stints, car data ──▶ SQLite ──▶ /api/telemetry/...
+MultiViewer ─── once a day per circuit ────▶ corners, pit lane loss ──▶ SQLite ──▶ /api/telemetry/..., the Live pit board
 ```
 
 | Job | When | What it does |
@@ -91,7 +103,7 @@ F1 live timing ── during sessions ──▶ one feed connection ──▶ me
 | Results sync | Startup and every 15 minutes | Downloads classifications and standings that are due, within a small request budget per run |
 | Live timing | Checks the calendar every 30 seconds | From 15 minutes before a session to 30 minutes after it (longer if the session overruns), keeps one connection to F1's live timing feed and records it under `data/live/` |
 
-Requests are only ever served from local data. External sources are used by the background jobs, and when one fails the app keeps its last good copy.
+Requests are served from local data. External sources are used by the background jobs, and when one fails the app keeps its last good copy. The one exception is the Telemetry page: a session nobody has opened yet is read from OpenF1 when someone first asks for it, one request at a time and within a per-visitor limit, and kept from then on.
 
 **Stack:** Bun, Express, SQLite (`bun:sqlite`), React, Vite, `node-cron`, `node-ical` and `resvg`.
 
@@ -166,6 +178,7 @@ You rarely need these. On Pelican they go in a `.env` file.
 | `OPENF1_BASE_URL` | `https://api.openf1.org/v1` | Practice and sprint qualifying classifications, team colours, and the provisional order before an official result |
 | `TRACK_GEOJSON_URL` | bacinger/f1-circuits on GitHub | Track geometry source |
 | `LIVE_TIMING` | `true` | `false` turns off live timing; the Live page then always says nothing is live |
+| `MULTIVIEWER_BASE_URL` | `https://api.multiviewer.app/api/v1` | Circuit corners and pit lane times for the Telemetry page and the Live pit board |
 | `LIVE_RECORD` | `true` | `false` stops keeping each session's raw feed in `data/live/` (the 40 newest are kept) |
 | `LIVE_REPLAY` | | Development only: plays a recording from `data/live/` as if it were live |
 | `LIVE_REPLAY_SPEED` | `1` | Development only: how many times faster the recording plays |
@@ -328,6 +341,21 @@ Open **Live** in the header, or `/live`. While a session is on it shows the timi
 
 The page is usually a little ahead of the TV picture, so it can show an overtake before you see it.
 
+### If they stopped now
+
+During a race the Live page has a pit board under the map. For every car it works out where a stop right now would put it: the car's gap to the leader plus what a stop costs at this circuit (MultiViewer's pit lane loss, lower under a Safety Car or VSC, nothing under a red flag), against the other cars' gaps as the timing screen shows them. Lapped cars are timed from the first car a lap down.
+
+- **Flag** prices the stop under another flag than the one out: what would a Safety Car change? It goes back to the real flag as soon as that changes.
+- **Slow stop** adds seconds to the stop.
+- **Rejoins** is the place after the stop and the gap to the car ahead then; **Room** is how much longer the stop could take before the car behind gets by (minus: how much it is short).
+- Pick a driver to have their stop said in words, with the place a stop at the end of each of the next five laps would give if every car kept the pace of its last clean laps. The pick is kept in the browser.
+
+It is a rule of thumb from the timing screen, not a race engineer: it does not know about tyre warm-up, traffic in the pit lane or what the other teams will do.
+
+### Telemetry
+
+Open **Telemetry** in the header, or `/telemetry`. Pick a season, weekend and session; the page opens on **Compare** with the session's two fastest drivers. Add laps from the lap list (up to three), make any of them the reference, and switch between **Compare**, **Session**, **Strategy** and **Season**. In **Strategy**, move to any lap of the race, pick a driver in the board to see their pit window, and change their stops under **Plan the rest of the race** to see where they would have finished.
+
 ### The estimated map
 
 The free feed does not say where the cars are; that (Position.z) needs an F1 TV account, which the server never uses. The map instead places each car from the timing: the feed says when a car finishes each mini-sector, sector and lap, and the page moves the car on from there at its own pace, never further than the next timing point but one. The page says above the map that these are estimates, not live positions.
@@ -447,6 +475,10 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 | `GET /live` | Public | The live session as it stands: status (`idle`, `connecting`, `waiting`, `live`, `unavailable`), the scheduled and next sessions, and the timing view |
 | `GET /live/now` | Public | Whether a session is running right now, for the header's live dot: `{ on, session }`; cached for 15 seconds |
 | `GET /live/track/:key` | Public | A circuit's path for the estimated map, by Formula 1's circuit key; 404 when there is none |
+| `GET /telemetry/:season/:weekend/:session` | Public | A session's laps, stints, pit stops, Safety Car and red flag periods, drivers and circuit, read from OpenF1 the first time. 429 with `Retry-After` when a visitor has started too many downloads, 503 when OpenF1 is busy |
+| `GET /telemetry/:season/:weekend/:session/lap/:driver/:lap` | Public | One lap's car data along its distance: speed, throttle, brake, gear, engine speed and DRS |
+| `GET /telemetry/season/:season` | Public | A season's stored qualifying, sprint and race results and the standings after each round, for the Season view |
+| `GET /telemetry/circuit/:circuitKey?season=` | Public | A circuit's pit lane loss (normal, Safety Car, VSC) and corners from MultiViewer, by Formula 1's circuit key |
 | `GET /live/stream` | Public | Server-Sent Events: a `snapshot` event, then `patch` events with what changed, and a `health` event every 5 seconds (feed connected, last feed message). With `?delay=<seconds>` (up to 120) it starts from the page as it was that long ago and sends every change since; each event carries `at`, the server time it happened |
 | `POST /admin/login`, `POST /admin/logout`, `GET /admin/me` | Admin session | Admin sign-in and status |
 | `POST /admin/change-password` | Admin | Change the password |
@@ -466,7 +498,12 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 client/                 React frontend (Vite)
   src/App.jsx           pages: calendar, results, live timing, Discord dashboard and admin panel
   src/Results.jsx       results and standings page
-  src/Live.jsx          live timing page
+  src/Live.jsx          live timing page, with the pit board
+  src/Telemetry.jsx     telemetry page: compare, session, strategy and season views
+  src/TelemetryCharts.jsx  the SVG charts: lap traces, lap times, the track map and stints
+  src/telemetryModel.js    lap comparison, corners, mini-sectors, lap and stint figures
+  src/strategyModel.js     pit stop maths: rejoins, pit windows, the race simulator and the live pit board
+  src/seasonModel.js       season figures: points, team pace, teammates
   src/weekends.js       weekend timeline and season grouping
 deploy/                 zero-downtime deploy supervisor
 pelican/                Pelican egg
@@ -488,6 +525,7 @@ server/
   tracks/               circuit list and drawing generation
   results/              results and standings: sources, sync job, storage and API
   live/                 live timing: feed client, session state, the service and its API
+  telemetry/            telemetry: OpenF1 and MultiViewer downloads, the stored documents and the API
   data/seed/            committed circuits and drawings
   data/overrides/       optional manual track lines
 startprod.js            production entry point
@@ -527,6 +565,8 @@ startprod.js            production entry point
 - Season schedules, results and standings from the [Jolpica F1 API](https://github.com/jolpica/jolpica-f1).
 - Practice and sprint qualifying classifications and team colours from [OpenF1](https://openf1.org).
 - Circuit paths for the Live map, from one race lap per circuit in [OpenF1](https://openf1.org)'s historical location data.
+- Laps, stints, pit stops and car data for the Telemetry page from [OpenF1](https://openf1.org).
+- Circuit corners and pit lane times from [MultiViewer](https://multiviewer.app).
 - Track geometry from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT licence, included at [`server/data/seed/f1-circuits.LICENSE.md`](server/data/seed/f1-circuits.LICENSE.md).
 - Fallback track geometry from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, ODbL. The site shows this credit whenever such a track is in use.
 - Weather data from [meteoblue](https://www.meteoblue.com).

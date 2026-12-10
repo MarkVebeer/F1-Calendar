@@ -38,10 +38,11 @@ export function lossFor(losses, neutral) {
 }
 
 // Where `number` rejoins if it stops at the end of the lap that gave `order` (orderAt), losing `loss` seconds:
-// { position, ahead: { number, gap }, behind: { number, gap }, lost: places lost, traffic: true when it comes out
-// within 1.5 s behind another car, to be held up by it }. The other cars are where they crossed the line on the
-// same lap.
-export function rejoin(order, number, loss) {
+// { position, ahead: { number, gap, laps }, behind: { number, gap }, lost: places lost, traffic: true when it
+// comes out within 1.5 s behind another car, to be held up by it }. The other cars are where they crossed the
+// line on the same lap. With the crossings (`ends`), ahead.laps is how many more times the car ahead had crossed
+// the line by then: a lapped car's gap is written in laps, as the timing does.
+export function rejoin(order, number, loss, ends = null) {
   const car = order.find((row) => row.number === number)
   if (!car || !car.running) return null
   const projected = car.end + loss
@@ -49,10 +50,11 @@ export function rejoin(order, number, loss) {
   const ahead = others.filter((row) => row.end <= projected).sort((a, b) => b.end - a.end)[0] || null
   const behind = others.filter((row) => row.end > projected).sort((a, b) => a.end - b.end)[0] || null
   const position = others.filter((row) => row.end <= projected).length + 1
+  const lapsAhead = (row) => [...(ends?.get(row.number) || [])].filter(([key, end]) => key > car.done && end <= projected).length
   return {
     position,
     lost: position - car.pos,
-    ahead: ahead ? { number: ahead.number, gap: projected - ahead.end } : null,
+    ahead: ahead ? { number: ahead.number, gap: projected - ahead.end, laps: lapsAhead(ahead) } : null,
     behind: behind ? { number: behind.number, gap: behind.end - projected } : null,
     traffic: Boolean(ahead && projected - ahead.end < TRAFFIC)
   }
@@ -75,7 +77,7 @@ export function strategyBoard(index, lap, losses, ends = crossings(index)) {
       const tyre = tyreOn(index, row.number, lap)
       const stops = (index.stints.get(row.number) || []).filter((stint) => stint.from > 1 && stint.from <= lap).length
       if (!row.running) return { ...row, tyre, stops, rejoin: null, chances: [] }
-      const found = rejoin(order, row.number, loss)
+      const found = rejoin(order, row.number, loss, ends)
       const projected = found && stopped ? { ...found, traffic: false } : found
       const chances = []
       if (projected && projected.lost === 0) chances.push('free')

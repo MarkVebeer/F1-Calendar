@@ -3,6 +3,7 @@ import {
   bestLap,
   compareLaps,
   cornerFigures,
+  crossings,
   decisiveCorners,
   defaultLaps,
   formatDelta,
@@ -283,12 +284,21 @@ describe('strategy', () => {
 
   test('where a car rejoins after a stop now', () => {
     const order = orderAt(indexSession(raceFixture()), 3)
-    expect(rejoin(order, 1, 22)).toEqual({ position: 3, lost: 2, ahead: { number: 3, gap: 16 }, behind: null, traffic: false })
+    expect(rejoin(order, 1, 22)).toEqual({ position: 3, lost: 2, ahead: { number: 3, gap: 16, laps: 0 }, behind: null, traffic: false })
     // A car close behind is no traffic: only one close ahead holds a car up.
-    expect(rejoin(order, 2, 2)).toEqual({ position: 2, lost: 0, ahead: { number: 1, gap: 5 }, behind: { number: 3, gap: 1 }, traffic: false })
+    expect(rejoin(order, 2, 2)).toEqual({ position: 2, lost: 0, ahead: { number: 1, gap: 5, laps: 0 }, behind: { number: 3, gap: 1 }, traffic: false })
     const held = rejoin(order, 2, 4)
     expect(held).toMatchObject({ position: 3, lost: 1, ahead: { number: 3 }, traffic: true })
     expect(held.ahead.gap).toBeCloseTo(1, 6)
+  })
+
+  test('a car that comes out a lap down has its gap in laps', () => {
+    const index = indexSession(raceFixture())
+    // Car 3 ends lap 3 at 276 s; out 100 s later, car 2 has crossed the line again (lap 4 at 364 s).
+    const lapped = rejoin(orderAt(index, 3), 3, 100, crossings(index))
+    expect(lapped).toMatchObject({ position: 3, ahead: { number: 2, laps: 1 } })
+    expect(lapped.ahead.gap).toBeCloseTo(103, 6)
+    expect(rejoin(orderAt(index, 3), 3, 22, crossings(index)).ahead.laps).toBe(0)
   })
 
   test('the board marks free stops, cheap stops and undercut chances', () => {

@@ -1246,7 +1246,7 @@ function StrategyView({ index, payload, route, onRoute }) {
                         <>
                           <span className="tm-strong">P{row.rejoin.position}</span>
                           <span className="tm-sub">
-                            {row.rejoin.ahead ? `${formatGap(row.rejoin.ahead.gap, 1)} to ${driverLabel(index.drivers.get(row.rejoin.ahead.number))}` : 'in front'}
+                            {row.rejoin.ahead ? `${row.rejoin.ahead.laps > 0 ? `+${row.rejoin.ahead.laps} lap${row.rejoin.ahead.laps > 1 ? 's' : ''}` : formatGap(row.rejoin.ahead.gap, 1)} to ${driverLabel(index.drivers.get(row.rejoin.ahead.number))}` : 'in front'}
                           </span>
                         </>
                       ) : '–'}

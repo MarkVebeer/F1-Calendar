@@ -29,6 +29,7 @@ import {
   formatDelta,
   formatGap,
   formatLapTime,
+  headToHead,
   indexSession,
   isClean,
   isTimed,
@@ -877,7 +878,9 @@ function PaceSection({ index, selected, onToggle }) {
 }
 
 function RaceCharts({ index, payload, selected, history }) {
-  const [mode, setMode] = useState('gaps')
+  const [picked, setMode] = useState('gaps')
+  // Versus needs two drivers; with fewer it shows the gaps to the leader.
+  const mode = picked === 'versus' && selected.length < 2 ? 'gaps' : picked
   const [cursor, setCursor] = useState(null)
   const neutral = useMemo(() => neutralLaps(index), [index])
   const bands = useMemo(() => {
@@ -905,14 +908,27 @@ function RaceCharts({ index, payload, selected, history }) {
     return [lap, row?.running ? row.pos : null]
   })
   const lapPoints = (number) => (index.laps.get(number) || []).map((row) => [row.lap, isClean(row) ? row.time : null])
+  // Head to head: the other picked drivers against the first, who is the zero line.
+  const reference = selected[0]
+  const versus = mode === 'versus' ? headToHead(index, reference, selected) : null
+  const versusSeries = () => selected.map((number, slot) => ({
+    id: `s${number}`,
+    label: driverLabel(index.drivers.get(number)),
+    colour: SERIES[slot],
+    points: number === reference ? Array.from({ length: index.lapCount }, (_, offset) => [offset + 1, 0]) : versus.get(number)
+  }))
 
-  const series = mode === 'gaps' ? pickedSeries(gapPoints) : mode === 'places' ? pickedSeries(placePoints) : pickedSeries(lapPoints)
+  const series = mode === 'versus' ? versusSeries() : mode === 'gaps' ? pickedSeries(gapPoints) : mode === 'places' ? pickedSeries(placePoints) : pickedSeries(lapPoints)
   const values = series.filter((item) => !item.muted).flatMap((item) => item.points.map(([, value]) => value)).filter(Number.isFinite)
   const allValues = series.flatMap((item) => item.points.map(([, value]) => value)).filter(Number.isFinite)
   const cars = finalOrder.length
   let yDomain
   if (mode === 'places') yDomain = [0.5, Math.max(cars, 2) + 0.5]
-  else if (mode === 'gaps') yDomain = [0, Math.max(5, Math.min(Math.max(...allValues, 5), Math.max(...values, 5) * 1.6))]
+  else if (mode === 'versus') {
+    // Up to the biggest gap either way, but a pit stop's 20-odd seconds should not flatten the racing.
+    const spread = values.length ? Math.max(...values.map(Math.abs)) : 5
+    yDomain = [-Math.max(2, Math.min(spread, 40)) * 1.1, Math.max(2, Math.min(spread, 40)) * 1.1]
+  } else if (mode === 'gaps') yDomain = [0, Math.max(5, Math.min(Math.max(...allValues, 5), Math.max(...values, 5) * 1.6))]
   else {
     const fastest = Math.min(...allValues)
     yDomain = [Math.floor(fastest - 0.5), Math.ceil(Math.min(fastest * 1.07, Math.max(...values, fastest + 1) + 0.5))]
@@ -920,7 +936,14 @@ function RaceCharts({ index, payload, selected, history }) {
   const charts = {
     gaps: { title: 'Gap to the leader', note: 'seconds, lapped cars left out', invert: true, format: (value) => `${value}`, tip: (value) => (value === null ? 'lapped or out' : value === 0 ? 'leading' : formatGap(value, 1)) },
     places: { title: 'Places', note: 'at the end of each lap', invert: true, format: (value) => `P${value}`, tip: (value) => (value === null ? 'out' : `P${value}`) },
-    laps: { title: 'Lap times', note: 'clean laps: no pit, Safety Car or first lap', invert: false, format: lapTimeTick, tip: (value) => (value === null ? 'not a clean lap' : formatLapTime(value)) }
+    laps: { title: 'Lap times', note: 'clean laps: no pit, Safety Car or first lap', invert: false, format: lapTimeTick, tip: (value) => (value === null ? 'not a clean lap' : formatLapTime(value)) },
+    versus: {
+      title: `Gap to ${driverLabel(index.drivers.get(reference))}`,
+      note: 'seconds, ahead above',
+      invert: true,
+      format: (value) => (value > 0 ? `+${value}` : value < 0 ? `\u2212${-value}` : '0'),
+      tip: (value) => (value === null ? 'out' : Math.abs(value) < 0.05 ? 'level' : `${formatGap(Math.abs(value), 1).replace('+', '')} ${value < 0 ? 'ahead' : 'behind'}`)
+    }
   }[mode]
   const shown = series.filter((item) => !item.muted)
 
@@ -928,9 +951,16 @@ function RaceCharts({ index, payload, selected, history }) {
     <section className="tm-section" aria-labelledby="tm-race-title">
       <div className="tm-section-head">
         <h2 id="tm-race-title" className="tm-section-title">Lap by lap</h2>
-        <Segmented name="tm-race-mode" label="Chart" value={mode} options={[['gaps', 'Gaps'], ['places', 'Places'], ['laps', 'Lap times']]} onChange={setMode} className="tm-mini-switch" />
+        <Segmented
+          name="tm-race-mode"
+          label="Chart"
+          value={mode}
+          options={[['gaps', 'Gaps'], ['places', 'Places'], ['laps', 'Lap times'], ['versus', 'Versus', selected.length < 2]]}
+          onChange={setMode}
+          className="tm-mini-switch"
+        />
       </div>
-      <LineKey items={[...shown.map((item) => ({ id: item.id, label: item.label, colour: item.colour })), { id: 'others', label: 'Others', colour: MUTED, muted: true }]} />
+      <LineKey items={[...shown.map((item) => ({ id: item.id, label: item.label, colour: item.colour })), ...(mode === 'versus' ? [] : [{ id: 'others', label: 'Others', colour: MUTED, muted: true }])]} />
       <XYChart
         title={charts.title}
         note={charts.note}

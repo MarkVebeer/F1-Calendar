@@ -1014,10 +1014,23 @@
   min-width: 240px;
 }
 
+/* Segments as wide as their words, so "Lap times" never breaks onto two lines. */
+.segmented.tm-mini-switch {
+  grid-auto-columns: auto;
+}
+
 .tm-mini-switch .segment span {
   min-height: 32px;
   padding: 0 10px;
   font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 399px) {
+  .tm-mini-switch .segment span {
+    padding: 0 6px;
+    font-size: 0.75rem;
+  }
 }
 
 .tm-stints {

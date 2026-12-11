@@ -635,6 +635,17 @@ function CompareView({ base, index, payload, route, onRoute }) {
       )}
 
       <CompareSummary comparison={comparison} laps={scaled.map((item) => ({ ...item, trace: item.trace }))} onZoom={setZoom} />
+      {comparison?.shifts.some(Boolean) && (
+        <p className="tm-aligned">
+          {scaled
+            .filter((item, position) => comparison.shifts[position])
+            .map((item) => {
+              const { metres, seconds } = comparison.shifts[scaled.indexOf(item)]
+              return `OpenF1 dated the start of ${lapName(item)} ${seconds.toFixed(1)}\u00a0s away from its car data, so it is moved ${metres}\u00a0m to line up with ${lapName(scaled[0])}.`
+            })
+            .join(' ')}
+        </p>
+      )}
 
       {loadingLaps.length > 0 && !comparison && (
         <div className="tm-loading" role="status">

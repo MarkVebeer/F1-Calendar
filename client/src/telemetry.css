@@ -145,6 +145,13 @@
   color: var(--text-3);
 }
 
+/* A lap moved into step with the reference (compareLaps' shifts): a plain line, not a warning. */
+.tm-aligned {
+  margin: 6px 0 10px;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
 .tm-warning {
   margin: 10px 0;
   padding: 10px 12px;

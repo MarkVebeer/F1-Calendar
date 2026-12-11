@@ -479,13 +479,123 @@ export function cornerDistances(corners, length) {
   return (corners || []).map((corner) => ({ ...corner, label: `${corner.number}${corner.letter || ''}`, distance: corner.share * length }))
 }
 
-// laps: [{ trace, ...anything }] with the reference first. Returns the laps scaled to the reference's length,
-// the gap to the reference along the lap (sampled every `step` metres), the mini-sectors with who was fastest
-// in each, and corner-by-corner figures.
+// OpenF1 now and then dates a lap's start a few tenths away from its car data (2026 Abu Dhabi FP3: Lindblad's
+// lap 8, by 0.7 s). The whole trace then sits tens of metres along from where the car was, and its gap to another
+// lap swings by a second or more at every slow corner, where those metres take longest. Its speed curve gives it
+// away: it fits the reference's best when moved by the same distance all round the lap. A real difference in
+// driving (a later braker, more speed through one corner) moves only the stretches around it, so the windows
+// disagree and the lap is left as it is.
+const OFFSET = { every: 100, half: 150, reach: 150, minSpread: 12, minWindows: 10, minShift: 15, maxDisagreement: 8 }
+
+// How far along `trace` sits from `reference` (both on the same length): the shift in metres that best fits its
+// speed to the reference's, over windows all round the lap. Null unless the windows agree on a clear shift.
+export function lapOffset(reference, trace, options = {}) {
+  const { every, half, reach, minSpread, minWindows, minShift, maxDisagreement } = { ...OFFSET, ...options }
+  const length = reference.length
+  if (!(length > 2 * half) || !trace?.d?.length || !reference?.d?.length) return null
+  // The trace's speed every metre, from `reach` before the line to `reach` past the end.
+  const speeds = new Float64Array(Math.ceil(length) + 2 * reach + 1)
+  for (let index = 0; index < speeds.length; index += 1) speeds[index] = valueAt(trace, 'speed', index - reach)
+  const last = speeds.length - 1
+
+  const shifts = []
+  const count = Math.floor((2 * half) / 5) + 1
+  const values = new Float64Array(count)
+  const places = new Int32Array(count) // where each point sits in `speeds`, unshifted
+  for (let centre = half; centre <= length - half; centre += every) {
+    let mean = 0
+    for (let point = 0; point < count; point += 1) {
+      const distance = centre - half + point * 5
+      values[point] = valueAt(reference, 'speed', distance)
+      places[point] = Math.round(distance) + reach
+      mean += values[point] / count
+    }
+    let spread = 0
+    for (let point = 0; point < count; point += 1) spread += (values[point] - mean) ** 2 / count
+    if (Math.sqrt(spread) < minSpread) continue // a straight at one speed fits any shift
+    const errorAt = (shift) => {
+      let error = 0
+      for (let point = 0; point < count; point += 1) {
+        const place = places[point] + shift
+        const difference = speeds[place < 0 ? 0 : place > last ? last : place] - values[point]
+        error += difference * difference
+      }
+      return error
+    }
+    // Every 5 m first, then metre by metre around the best of those.
+    let best = 0
+    let bestError = Infinity
+    for (let shift = -reach; shift <= reach; shift += 5) {
+      const error = errorAt(shift)
+      if (error < bestError) [best, bestError] = [shift, error]
+    }
+    const coarse = best
+    for (let shift = Math.max(-reach, coarse - 4); shift <= Math.min(reach, coarse + 4); shift += 1) {
+      const error = errorAt(shift)
+      if (error < bestError) [best, bestError] = [shift, error]
+    }
+    if (Math.abs(best) < reach) shifts.push(best)
+  }
+  if (shifts.length < minWindows) return null
+  const shift = median(shifts)
+  const disagreement = median(shifts.map((value) => Math.abs(value - shift)))
+  if (Math.abs(shift) < minShift || disagreement > maxDisagreement) return null
+  return { shift, disagreement, windows: shifts.length }
+}
+
+const CHANNELS = ['speed', 'throttle', 'brake', 'gear', 'rpm', 'drs']
+
+// The trace moved back by `shift` metres (from lapOffset: it fits the reference at distance + shift), with its
+// clock restarted where it crosses the line. The stretch pushed past one end wraps round to the other, as the car
+// crosses the line at the same place each lap. Keeps the lap time, so the gap still ends at the lap time difference.
+// Also returns `seconds`, how far OpenF1's start was from the line: positive when it was dated late.
+export function shiftTrace(trace, shift) {
+  const length = trace.length
+  const lapTime = trace.t[trace.t.length - 1]
+  // Where the car crosses the line, on the trace's own distance; its clock there reads lapTime at the end, 0 at the start.
+  const line = shift < 0 ? length + shift : shift
+  const offset = shift < 0 ? lapTime - timeAt(trace, line) : -timeAt(trace, line)
+  const rows = trace.d
+    .map((distance, index) => {
+      let at = distance - shift
+      let time = trace.t[index] + offset
+      if (at > length) {
+        at -= length
+        time -= lapTime
+      } else if (at < 0) {
+        at += length
+        time += lapTime
+      }
+      return { at, time, index }
+    })
+    .filter((row) => row.at > 0 && row.at < length)
+    .sort((a, b) => a.at - b.at)
+    // The trace's first and last samples are the same place a lap apart: once wrapped, one of them is enough.
+    .filter((row, index, list) => index === 0 || row.at - list[index - 1].at > 0.01)
+  const result = { ...trace, d: [0, ...rows.map((row) => row.at), length], t: [0, ...rows.map((row) => row.time), lapTime] }
+  for (const key of CHANNELS) {
+    if (!trace[key]) continue
+    const atLine = valueAt(trace, key, line)
+    result[key] = [atLine, ...rows.map((row) => trace[key][row.index]), atLine]
+  }
+  return { trace: result, seconds: offset }
+}
+
+// laps: [{ trace, ...anything }] with the reference first. Returns the laps scaled to the reference's length (and,
+// if one sits along from the reference, moved back into step: `shifts`), the gap to the reference along the lap
+// (sampled every `step` metres), the mini-sectors with who was fastest in each, and corner-by-corner figures.
 export function compareLaps(laps, { corners = [], step = 5, sectors = 25 } = {}) {
   if (!laps.length) return null
   const length = laps[0].trace.length
-  const traces = laps.map((lap) => scaleTrace(lap.trace, length))
+  const scaled = laps.map((lap) => scaleTrace(lap.trace, length))
+  const shifts = scaled.map((trace, index) => {
+    if (index === 0) return null
+    const found = lapOffset(scaled[0], trace)
+    if (!found) return null
+    const { trace: moved, seconds } = shiftTrace(trace, found.shift)
+    return { metres: Math.abs(found.shift), seconds: Math.abs(seconds), moved }
+  })
+  const traces = scaled.map((trace, index) => shifts[index]?.moved || trace)
   const grid = []
   for (let distance = 0; distance < length; distance += step) grid.push(distance)
   grid.push(length)
@@ -502,7 +612,15 @@ export function compareLaps(laps, { corners = [], step = 5, sectors = 25 } = {})
     miniSectors.push({ from, to, times, winner: times.indexOf(fastest), margin: [...times].sort((a, b) => a - b)[1] - fastest })
   }
 
-  return { length, traces, grid, delta, miniSectors, corners: cornerFigures(traces, cornerDistances(corners, length), length) }
+  return {
+    length,
+    traces,
+    shifts: shifts.map((item) => (item ? { metres: Math.round(item.metres), seconds: item.seconds } : null)),
+    grid,
+    delta,
+    miniSectors,
+    corners: cornerFigures(traces, cornerDistances(corners, length), length)
+  }
 }
 
 // For each corner and lap: the lowest speed and where, where the braking started, the speed going in and coming

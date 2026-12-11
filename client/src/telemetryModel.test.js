@@ -4,6 +4,7 @@ import {
   compareLaps,
   cornerFigures,
   crossings,
+  lapOffset,
   decisiveCorners,
   defaultLaps,
   formatDelta,
@@ -483,3 +484,97 @@ describe('laps compared', () => {
     expect(second.zoneTo).toBe(650)
   })
 })
+
+// A lap of 5 km with corners of different speeds, as the car drives it. `dated` moves OpenF1's start that many seconds
+// later than the car's crossing of the line: the trace then begins and ends that far along (the car drives the same
+// lap again past the line). `stretch` makes the car slower by that share in one corner only (a driving difference).
+function drivenLap({ dated = 0, stretch = 0, every = 0.25 } = {}) {
+  const length = 5000
+  const corners = [[600, 90], [1500, 160], [2600, 70], [3400, 210], [4300, 120]]
+  const speedAt = (x) => {
+    let value = 310
+    for (const [at, low] of corners) {
+      const distance = Math.abs(x - at)
+      const slow = at === 2600 ? low * (1 - stretch) : low
+      if (distance < 250) value = Math.min(value, slow + (310 - slow) * (distance / 250) ** 1.5)
+    }
+    return value
+  }
+  // Time to each metre, then position and speed at any time on the lap and the next one.
+  const clock = [0]
+  for (let x = 1; x <= length; x += 1) clock.push(clock[x - 1] + 1 / (((speedAt(x - 1) + speedAt(x)) / 2) / 3.6))
+  const lapTime = clock[length]
+  const positionAt = (time) => {
+    const turns = Math.floor(time / lapTime)
+    const within = time - turns * lapTime
+    let low = 0
+    let high = length
+    while (high - low > 1) {
+      const middle = (low + high) >> 1
+      if (clock[middle] <= within) low = middle
+      else high = middle
+    }
+    return turns * length + low + (within - clock[low]) / (clock[high] - clock[low])
+  }
+  const t = []
+  const d = []
+  const speed = []
+  const start = positionAt(dated)
+  for (let time = 0; time < lapTime; time += every) {
+    const at = positionAt(dated + time)
+    t.push(time)
+    d.push(at - start)
+    speed.push(speedAt(at % length))
+  }
+  const end = positionAt(dated + lapTime)
+  t.push(lapTime)
+  d.push(end - start)
+  speed.push(speedAt(end % length))
+  const flat = (value) => speed.map(() => value)
+  return { length: d[d.length - 1], time: lapTime, t, d, speed, throttle: flat(100), brake: flat(0), gear: flat(7), rpm: flat(11000), drs: null, start }
+}
+
+describe('a lap dated away from its car data', () => {
+  test('is moved back into step, so the gap no longer swings at the slow corners', () => {
+    const reference = drivenLap()
+    const late = drivenLap({ dated: 0.7 })
+    // As it was drawn before: the gap at each metre, straight from the two traces.
+    const before = []
+    for (let x = 0; x <= reference.length; x += 5) before.push(timeAt(late, x) - timeAt(reference, x))
+    expect(Math.max(...before.map(Math.abs))).toBeGreaterThan(0.5) // the swing this fixes
+
+    const comparison = compareLaps([{ trace: reference }, { trace: late }])
+    expect(comparison.shifts[0]).toBe(null)
+    expect(comparison.shifts[1].metres).toBeGreaterThan(late.start - 3)
+    expect(comparison.shifts[1].metres).toBeLessThan(late.start + 3)
+    expect(comparison.shifts[1].seconds).toBeCloseTo(0.7, 1)
+    const gap = comparison.delta[1]
+    expect(Math.max(...gap.map(Math.abs))).toBeLessThan(0.05)
+    expect(gap[gap.length - 1]).toBeCloseTo(late.time - reference.time, 6)
+    const moved = comparison.traces[1]
+    expect(moved.d[0]).toBe(0)
+    expect(moved.t[0]).toBe(0)
+    expect(moved.d[moved.d.length - 1]).toBe(reference.length)
+    expect(moved.t[moved.t.length - 1]).toBeCloseTo(late.time, 6)
+    for (let index = 1; index < moved.d.length; index += 1) expect(moved.d[index]).toBeGreaterThan(moved.d[index - 1])
+  })
+
+  test('a start dated early is moved the other way', () => {
+    const reference = drivenLap()
+    const early = drivenLap({ dated: -0.5 })
+    const comparison = compareLaps([{ trace: reference }, { trace: early }])
+    expect(comparison.shifts[1].seconds).toBeCloseTo(0.5, 1)
+    expect(Math.max(...comparison.delta[1].map(Math.abs))).toBeLessThan(0.05)
+  })
+
+  test('a lap a few metres along, or slower in one corner, is left as it is', () => {
+    const reference = drivenLap()
+    expect(lapOffset(reference, drivenLap({ dated: 0.05 }))).toBe(null)
+    const slower = drivenLap({ stretch: 0.15 })
+    const comparison = compareLaps([{ trace: reference }, { trace: slower }])
+    expect(comparison.shifts[1]).toBe(null)
+    expect(comparison.traces[1].d).toEqual(slower.d)
+    expect(comparison.delta[1][comparison.delta[1].length - 1]).toBeGreaterThan(0.3)
+  })
+})
+

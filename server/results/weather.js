@@ -5,8 +5,11 @@
 const store = require('./store');
 
 const MINUTE = 60 * 1000;
-// Readings a little past the scheduled end still belong to the session: a race runs over, a red flag holds it.
-const AFTER_END_MS = 10 * MINUTE;
+// OpenF1 tags its readings with the session from a quarter of an hour before the start to a few minutes after the
+// session actually ended, which can be well past the scheduled end: 2024 São Paulo qualifying, held up by red
+// flags in the rain, ran 1 h 45 min of its hour. The readings before the start are left out; the end is the
+// tagging's, with a bound in case a session's readings ever run on.
+const AFTER_END_MS = 2 * 60 * MINUTE;
 // One reading of rain is a station's hiccup more often than rain (2026 Abu Dhabi FP2 had one); three are rain.
 const RAIN_READINGS = 3;
 const MIN_READINGS = 5;

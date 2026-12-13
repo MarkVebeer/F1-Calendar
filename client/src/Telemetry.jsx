@@ -12,6 +12,8 @@ import { useTimeZone } from './timezone'
 import { formatDay, formatTime, timeZoneLabel } from './format'
 import { ChevronDownIcon, CloseIcon } from './icons'
 import { TeamDot } from './ResultsTables'
+import SessionWeather from './SessionWeather'
+import { lapConditions } from './weatherModel'
 import { LaneChart, LineKey, MUTED, SERIES, StintChart, TrackMap, XYChart, niceTicks, yAt } from './TelemetryCharts'
 import {
   COMPOUND_LETTERS,
@@ -376,8 +378,22 @@ const TRAP_ROWS = [
   ['st', 'Trap', (item) => item.row?.st]
 ]
 
-function SectorTable({ laps }) {
+// Track and air temperature halfway round each lap, and rain when the session had some.
+function conditionRows(laps, weather, sessionStart) {
+  const found = laps.map((item) => lapConditions(weather, sessionStart, item.row))
+  if (!found.some(Boolean)) return []
+  const figure = (value) => (Number.isFinite(value) ? `${value.toFixed(1)}\u00a0°C` : null)
+  const list = [
+    ['track', 'Track', (conditions) => figure(conditions?.track)],
+    ['air', 'Air', (conditions) => figure(conditions?.air)]
+  ]
+  if (weather?.rain) list.push(['rain', 'Rain', (conditions) => (conditions ? (conditions.rain ? 'Yes' : 'No') : null)])
+  return list.map(([key, label, show]) => ({ key, label, values: found.map(show) }))
+}
+
+function SectorTable({ laps, weather, sessionStart }) {
   const several = laps.length > 1
+  const conditions = conditionRows(laps, weather, sessionStart)
   const rows = (list, pick, format) => list.map(([key, label, get]) => {
     const values = laps.map(get)
     const finite = values.filter(Number.isFinite)
@@ -415,8 +431,28 @@ function SectorTable({ laps }) {
           </tr>
           {rows(TRAP_ROWS, Math.max, (key, value) => String(value))}
         </tbody>
+        {conditions.length > 0 && (
+          <tbody>
+            <tr className="tm-group-row">
+              <th scope="colgroup" colSpan={laps.length + 1}>Conditions</th>
+            </tr>
+            {conditions.map((condition) => (
+              <tr key={condition.key}>
+                <th scope="row" className="t-name">{condition.label}</th>
+                {condition.values.map((value, position) => (
+                  <td key={laps[position].key} className="t-figure">
+                    {value ?? <span className="t-none" aria-label="No reading">–</span>}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        )}
       </table>
-      <p className="tm-table-note">I1 and I2: speeds at the two intermediates; Trap: on the fastest straight.{several ? ' The best of each row in bold.' : ''}</p>
+      <p className="tm-table-note">
+        I1 and I2: speeds at the two intermediates; Trap: on the fastest straight.{several ? ' The best of each row in bold.' : ''}
+        {conditions.length > 0 && ' Conditions: the track\u2019s weather station halfway round the lap.'}
+      </p>
     </div>
   )
 }
@@ -724,7 +760,7 @@ function CompareView({ base, index, payload, route, onRoute }) {
             ) : (
               <p className="tm-section-note">No circuit map is available for this track.</p>
             )}
-            <SectorTable laps={laps} />
+            <SectorTable laps={laps} weather={payload.weather} sessionStart={payload.start} />
           </aside>
 
           <div className="tm-charts tm-charts--rest">
@@ -1797,10 +1833,13 @@ export default function Telemetry() {
             )}
             {payload && index && (
               <>
-                <p className="tm-context">
-                  {payload.weekend.name} · {payload.session.name} · {formatDay(payload.start, timeZone)}
-                  {index.lapCount > 0 && ` · ${index.kind === 'race' ? `${index.lapCount} laps` : `${payload.laps.length} laps by ${index.laps.size} drivers`}`}
-                </p>
+                <div className="tm-context">
+                  <p>
+                    {payload.weekend.name} · {payload.session.name} · {formatDay(payload.start, timeZone)}
+                    {index.lapCount > 0 && ` · ${index.kind === 'race' ? `${index.lapCount} laps` : `${payload.laps.length} laps by ${index.laps.size} drivers`}`}
+                  </p>
+                  <SessionWeather weather={payload.weather} />
+                </div>
                 {view === 'compare' && <CompareView key={base} base={base} index={index} payload={payload} route={route} onRoute={replaceRoute} />}
                 {view === 'session' && <SessionView key={base} index={index} payload={payload} route={route} onRoute={replaceRoute} timeZone={timeZone} />}
                 {view === 'strategy' && (isRace ? <StrategyView key={base} index={index} payload={payload} route={route} onRoute={replaceRoute} /> : (

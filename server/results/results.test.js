@@ -113,14 +113,14 @@ const OPENF1_STARTS = {
   1021: '2026-12-04T09:30:00Z', 1022: '2026-12-04T13:00:00Z', 1023: '2026-12-05T10:30:00Z', 1024: '2026-12-05T14:00:00Z', 1025: '2026-12-06T13:00:00Z'
 };
 
-// A reading a minute from a quarter of an hour before each session to two hours after its start, as OpenF1 has
-// them. Abu Dhabi qualifying (1024) gets six minutes of rain, practice 2 (1022) one stray rain reading, and
-// every session one track temperature the station missed (reported as 0).
+// A reading a minute from a quarter of an hour before each session to five minutes after it, as OpenF1 tags
+// them (races two hours, the rest one). Abu Dhabi qualifying (1024) gets six minutes of rain, practice 2 (1022)
+// one stray rain reading, and every session one track temperature the station missed (reported as 0).
 function openf1Weather(sessions = OPENF1_SESSIONS.map((session) => ({ ...session, start: OPENF1_STARTS[session.session_key] }))) {
   const rows = [];
-  for (const { meeting_key, session_key, start } of sessions) {
+  for (const { meeting_key, session_key, session_name, start } of sessions) {
     const startMs = Date.parse(start);
-    for (let minute = -15; minute <= 120; minute += 1) {
+    for (let minute = -15; minute <= (session_name === 'Race' ? 125 : 65); minute += 1) {
       rows.push({
         meeting_key, session_key, date: new Date(startMs + minute * 60000 + 1234).toISOString(),
         air_temperature: 26 + minute / 60, track_temperature: minute === 30 ? 0 : 34 + minute / 10,
@@ -306,8 +306,8 @@ test('the weather of a session is read once it is over: session by session durin
   assert.strictEqual(fp2.rain, null);
   assert.deepStrictEqual([fp2.air, fp2.track, fp2.humidity], [{ min: 26, max: 27 }, { min: 34, max: 41 }, { min: 50, max: 50 }]);
   assert.strictEqual(fp2.start, '2026-12-04T13:00:00.000Z');
-  // The hour of practice and ten minutes after it, a reading a minute (the readings are a second past the minute).
-  assert.deepStrictEqual([fp2.series.length, fp2.series[0], fp2.series[69]], [70, [0, 26, 34, 0], [69, 27.2, 40.9, 0]]);
+  // From the start to the end of OpenF1's readings, a reading a minute.
+  assert.deepStrictEqual([fp2.series.length, fp2.series[0], fp2.series[65]], [66, [0, 26, 34, 0], [65, 27.1, 40.5, 0]]);
   assert.strictEqual(fp2.windMax, 11);
 
   // Practice 3 is over: only it is asked for.
@@ -322,8 +322,7 @@ test('the weather of a session is read once it is over: session by session durin
   abuDhabi = await roundWeather(2026, 2);
   assert.deepStrictEqual(Object.keys(abuDhabi).sort(), ['fp1', 'fp2', 'fp3', 'q', 'race']);
   assert.deepStrictEqual(abuDhabi.q.rain, { minutes: 6, from: 20, to: 25 });
-  // The race runs two hours; its readings go on to ten minutes after that.
-  assert.strictEqual(abuDhabi.race.series.length, 121);
+  assert.strictEqual(abuDhabi.race.series.length, 126);
 
   // The results page gets the summary of each session, without the readings.
   const weekend = await weekendPayload(2026, 'yas_marina', Date.parse('2026-12-06T16:00:00Z'));

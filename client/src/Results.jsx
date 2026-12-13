@@ -11,6 +11,7 @@ import { useTimeZone } from './timezone'
 import { dateBlock, formatDateRange, formatDay, formatTime, timeZoneLabel } from './format'
 import { ChevronDownIcon, ChevronIcon, CloseIcon } from './icons'
 import { ClassificationTable, Podium, StandingsTable, TeamDot } from './ResultsTables'
+import SessionWeather from './SessionWeather'
 import {
   awaitingResults,
   driverName,
@@ -461,7 +462,8 @@ function ResultsSheet({ season, summary, answer, sessionKey, onSession, onClose,
   const info = weekend || summary
   const sessions = useMemo(() => (info ? withStatuses([info], nowMs)[0].sessions : []), [info, nowMs])
   const selected = pickSession(sessions, sessionKey)
-  const rows = weekend?.sessions.find((session) => session.key === selected?.key)?.rows || null
+  const loaded = weekend?.sessions.find((session) => session.key === selected?.key)
+  const rows = loaded?.rows || null
   const hasRace = sessions.some((session) => session.key === 'race' && session.available)
   const panelId = 'results-panel'
 
@@ -486,6 +488,7 @@ function ResultsSheet({ season, summary, answer, sessionKey, onSession, onClose,
               <h3 className="session-title">{selected.name}</h3>
               <p className="meta">{sessionWhen(selected, timeZone)}</p>
             </div>
+            <SessionWeather weather={loaded?.weather} />
             {selected.provisional && (
               <p className="session-note">
                 <span className="tag">Provisional</span>

@@ -17,8 +17,8 @@ function readings(from, to, change = () => ({})) {
 }
 
 test('a session is summed up from its own readings, a reading a minute', () => {
-  const summary = summarizeWeather(readings(-15, 90, (minute) => ({ track_temperature: 30 + minute / 10 })), { start: START, end: END });
-  // From the start to ten minutes after the scheduled end: the session can run over.
+  const summary = summarizeWeather(readings(-15, 69, (minute) => ({ track_temperature: 30 + minute / 10 })), { start: START, end: END });
+  // From the start on: the quarter of an hour before it is the pit lane opening, not the session.
   assert.deepStrictEqual(summary.series.map((point) => point[0]), Array.from({ length: 70 }, (_, minute) => minute));
   assert.deepStrictEqual(withoutSeries(summary), {
     start: '2026-05-24T13:00:00.000Z',
@@ -29,6 +29,15 @@ test('a session is summed up from its own readings, a reading a minute', () => {
     rain: null
   });
   assert.deepStrictEqual(summary.series[5], [5, 21.4, 30.5, 0]);
+});
+
+test('a session that runs over keeps its readings to the end', () => {
+  // An hour of qualifying that red flags stretched to an hour and three quarters.
+  const summary = summarizeWeather(readings(-15, 110, (minute) => ({ rainfall: minute >= 0 && minute <= 104 ? 1 : 0 })), { start: START, end: END });
+  assert.deepStrictEqual(summary.rain, { minutes: 105, from: 0, to: 104 });
+  assert.strictEqual(summary.series.at(-1)[0], 110);
+  // Readings far past any overrun are not this session's.
+  assert.strictEqual(summarizeWeather(readings(200, 260), { start: START, end: END }), null);
 });
 
 test('a temperature the station missed is left out, not read as 0 °C', () => {

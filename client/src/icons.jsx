@@ -105,6 +105,10 @@ const PICTOCODES = {
   17: ['snow', 'Light snow']
 }
 
+// The conditions a session was run in: a thermometer when dry (day or night), the rain cloud when wet.
+export const ThermometerIcon = (p) => <Icon {...p}><path d="M14 13.7V5.5a2 2 0 0 0-4 0v8.2a4 4 0 1 0 4 0Z" /><path d="M12 9.5v6" /></Icon>
+export const RainIcon = (p) => <Icon {...p}>{WEATHER.rain}</Icon>
+
 export function describeWeather(pictocode) {
   const [kind, label] = PICTOCODES[pictocode] || ['cloud', 'Cloudy']
   return { kind, label }

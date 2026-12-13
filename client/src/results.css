@@ -599,6 +599,41 @@
   font-weight: 700;
 }
 
+/* The conditions a session was run in: one quiet line of facts under its name. */
+.session-weather {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.session-weather-condition {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.session-weather-condition svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.session-weather.is-wet .session-weather-condition {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.session-weather.is-wet .session-weather-condition svg {
+  color: var(--text-2);
+}
+
+.session-weather-label {
+  color: var(--text-3);
+}
+
 .session-note {
   display: flex;
   flex-wrap: wrap;

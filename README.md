@@ -38,6 +38,7 @@ The website, API, background jobs and Discord bot all run in a single [Bun](http
 **Results**
 - The classification of every session since 2023: practice, sprint qualifying, sprint, qualifying and race, with points, grid positions, gaps, lapped cars and retirements.
 - The drivers' and teams' standings after any round, with places gained or lost and the points each round added.
+- The conditions each session was run in: dry, or when and for how long it rained, the air and track temperature and the strongest wind, from the track's own weather station.
 - Choose a season, open any weekend and switch between its sessions. Every weekend and session has its own link to share, for example `/results#/2026/yas_marina/race`.
 - During a weekend the latest classification appears within about half an hour of a session. A provisional order from live timing fills in until the official race, sprint or qualifying result is published.
 - A finished weekend in the calendar links straight to its results.
@@ -56,7 +57,7 @@ The website, API, background jobs and Discord bot all run in a single [Bun](http
 
 **Telemetry**
 - A **Telemetry** page for every session since 2023: pick a weekend and a session, then up to three laps by any drivers. Every view has its own link to share, for example `/telemetry#/2024/interlagos/race/strategy?lap=31&car=4`.
-- **Compare**: speed, throttle, brake, gear, engine speed and DRS along the lap, the time gained or lost against the reference lap metre by metre, the track map coloured by who was quicker in each mini-sector, sector and speed trap figures, and corner by corner minimum speed, braking point and time. A sentence up top names the corners that decided it. Drag across a chart with the mouse to zoom.
+- **Compare**: speed, throttle, brake, gear, engine speed and DRS along the lap, the time gained or lost against the reference lap metre by metre, the track map coloured by who was quicker in each mini-sector, sector and speed trap figures, the track and air temperature on each lap, and corner by corner minimum speed, braking point and time. A sentence up top names the corners that decided it. Drag across a chart with the mouse to zoom.
 - **Session**: in a race, the gaps, places and lap times lap by lap with Safety Cars and red flags marked, and a **Versus** chart of two or three drivers against each other at every line; in practice and qualifying, every lap time through the session. Then **Race pace** (the median of each driver's clean laps; in practice, **Long runs** of five or more laps in a row on one set), the fastest laps with sectors, the ideal lap, speed traps and consistency, and each driver's stints with how much the tyres fell off per lap.
 - **Strategy** (races): at the end of any lap, where every car would rejoin after a stop and who could stop for free or undercut the car ahead; one driver's pit window over the whole race; and a simulator that replays the rest of the race with another plan for that driver. It uses the driver's own laps, moved by what the tyres were worth in that race, and keeps the car's place in the queue behind a Safety Car. Run with the real plan, it gives the real result.
 - **Season**: points through the season, each team's qualifying pace round by round as a heat map, and teammates head to head in qualifying, races and points.
@@ -88,7 +89,7 @@ bacinger GeoJSON ─┼── daily ───▶ circuit list + SVG/PNG drawings
 OpenStreetMap ────┘
 
 Jolpica API ──┬── every 15 min ──▶ classifications + standings ──▶ SQLite ──▶ /api/results, /api/standings
-OpenF1 API ───┘
+OpenF1 API ───┘                    + session weather
 
 F1 live timing ── during sessions ──▶ one feed connection ──▶ memory ──▶ /api/live, /api/live/stream (to every visitor)
 
@@ -101,7 +102,7 @@ MultiViewer ─── once a day per circuit ────▶ corners, pit lane l
 | Calendar sync | Startup and every hour | Downloads the feed, matches events to circuits and updates the races table |
 | Track sync | Startup and daily at 04:15 server time | Refreshes the circuit list and generates new or changed drawings |
 | Notifications | Every minute | Sends due session reminders and weather forecasts |
-| Results sync | Startup and every 15 minutes | Downloads classifications and standings that are due, within a small request budget per run |
+| Results sync | Startup and every 15 minutes | Downloads classifications, standings and session weather that are due, within a small request budget per run |
 | Live timing | Checks the calendar every 30 seconds | From 15 minutes before a session to 30 minutes after it (longer if the session overruns), keeps one connection to F1's live timing feed and records it under `data/live/` |
 
 Requests are served from local data. External sources are used by the background jobs, and when one fails the app keeps its last good copy. The one exception is the Telemetry page: a session nobody has opened yet is read from OpenF1 when someone first asks for it, one request at a time and within a per-visitor limit, and kept from then on.
@@ -445,7 +446,7 @@ data/
 
 The calendar feed only reaches back a few weeks. The app keeps finished races it has already seen, so a new install starts with a short history that grows over time.
 
-Results work the other way: on its first start the app downloads every classification and standing since 2023 in the background. The sources allow only a few requests at a time, so this takes one to two hours, newest season first. The results page says so while a season is still downloading.
+Results work the other way: on its first start the app downloads every classification and standing since 2023 in the background. The sources allow only a few requests at a time, so this takes one to two hours, newest season first. The results page says so while a season is still downloading. The weather of past sessions follows over a few hours, a few weekends every run.
 
 ### Migrations
 
@@ -472,12 +473,12 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 | `GET /tracks/meta` | Public | Track data attribution info |
 | `GET /results` | Public | The newest season with results: its weekends, their sessions and each weekend's latest top three |
 | `GET /results/:season` | Public | The same for one season |
-| `GET /results/:season/:weekend` | Public | Every session of one weekend with its classification. `:weekend` is the round number or the weekend key, for example `yas_marina` |
+| `GET /results/:season/:weekend` | Public | Every session of one weekend with its classification and the weather it was run in. `:weekend` is the round number or the weekend key, for example `yas_marina` |
 | `GET /standings/:season?round=N` | Public | Drivers' and teams' standings after a round, the latest by default |
 | `GET /live` | Public | The live session as it stands: status (`idle`, `connecting`, `waiting`, `live`, `unavailable`), the scheduled and next sessions, and the timing view |
 | `GET /live/now` | Public | Whether a session is running right now, for the header's live dot: `{ on, session }`; cached for 15 seconds |
 | `GET /live/track/:key` | Public | A circuit's path for the estimated map, by Formula 1's circuit key; 404 when there is none |
-| `GET /telemetry/:season/:weekend/:session` | Public | A session's laps, stints, pit stops, Safety Car and red flag periods, drivers and circuit, read from OpenF1 the first time. 429 with `Retry-After` when a visitor has started too many downloads, 503 when OpenF1 is busy |
+| `GET /telemetry/:season/:weekend/:session` | Public | A session's laps, stints, pit stops, Safety Car and red flag periods, drivers, circuit and weather (a reading a minute), read from OpenF1 the first time. 429 with `Retry-After` when a visitor has started too many downloads, 503 when OpenF1 is busy |
 | `GET /telemetry/:season/:weekend/:session/lap/:driver/:lap` | Public | One lap's car data along its distance: speed, throttle, brake, gear, engine speed and DRS |
 | `GET /telemetry/season/:season` | Public | A season's stored qualifying, sprint and race results and the standings after each round, for the Season view |
 | `GET /telemetry/circuit/:circuitKey?season=` | Public | A circuit's pit lane loss (normal, Safety Car, VSC) and corners from MultiViewer, by Formula 1's circuit key |

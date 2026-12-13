@@ -396,6 +396,23 @@ test('a session OpenF1 has no weather for is stored as none, and not asked about
   assert.deepStrictEqual(weatherCalls(again), []);
 });
 
+test('an empty answer while the weekend runs is "not yet", and is asked again later', async () => {
+  // OpenF1 shuts out free requests while a session is live: Saturday's qualifying is on as practice 3's weather is due.
+  const live = fakeSources();
+  live.openf1.weather = async (by) => {
+    live.calls.push(['weather', by]);
+    return by.session_key === 1023 ? [] : openf1Weather().filter((row) => (by.meeting_key ? row.meeting_key === by.meeting_key : row.session_key === by.session_key));
+  };
+  await sync('2026-12-05T14:30:00Z', live);
+  assert.deepStrictEqual(weatherCalls(live).filter((by) => by.session_key), [{ session_key: 1021 }, { session_key: 1022 }, { session_key: 1023 }]);
+  assert.deepStrictEqual(Object.keys(await roundWeather(2026, 2)).sort(), ['fp1', 'fp2']);
+
+  const later = fakeSources();
+  await sync('2026-12-05T14:45:00Z', later);
+  assert.deepStrictEqual(weatherCalls(later), [{ session_key: 1023 }]);
+  assert.ok((await roundWeather(2026, 2)).fp3.track);
+});
+
 test('a circuit visited twice in a season gets a key per round', () => {
   const keys = weekendKeys([{ round: 1, circuitId: 'bahrain' }, { round: 2, circuitId: 'bahrain' }, { round: 3, circuitId: 'monza' }]);
   assert.deepStrictEqual([...keys.values()], ['bahrain-1', 'bahrain-2', 'monza']);

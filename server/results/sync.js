@@ -333,12 +333,15 @@ function createRun({ now, sources, log }) {
       // touch the live session, so each finished session is read on its own.
       const raceEntry = round.sessions.find((item) => item.key === 'race');
       const weekendOver = raceEntry && nowMs > sessionEndMs(raceEntry) + FIRST_ASK_AFTER.openf1;
+      // An empty answer can mean "not now" (OpenF1 shuts out free requests while a session is live): it only
+      // means "no weather" for a weekend that ended days ago.
+      const emptyMeansNone = raceEntry && nowMs > sessionEndMs(raceEntry) + 3 * DAY;
       const readings = new Map();
       let failed = false;
       if (meeting && wanted.length > 1 && weekendOver) {
         weatherLeft -= 1;
         const answer = await ask('OpenF1', () => sources.openf1.weather({ meeting_key: meeting.meeting_key }));
-        if (!answer.value) failed = true;
+        if (!answer.value || (answer.value.length === 0 && !emptyMeansNone)) failed = true;
         else {
           const split = bySession(answer.value);
           for (const entry of wanted) readings.set(keys[entry.key], split.get(keys[entry.key]) || []);
@@ -352,7 +355,7 @@ function createRun({ now, sources, log }) {
             failed = true;
             break;
           }
-          readings.set(keys[entry.key], answer.value);
+          if (answer.value.length > 0 || emptyMeansNone) readings.set(keys[entry.key], answer.value);
         }
       }
       if (failed && readings.size === 0) continue;

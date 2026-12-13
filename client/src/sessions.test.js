@@ -28,4 +28,7 @@ test('date-only feed entries are time TBC', () => {
 test('weekend keys use the season and circuit, or a slug of the name', () => {
   assert.strictEqual(weekendKey(2026, 'losail', 'QATAR GP'), '2026/losail')
   assert.strictEqual(weekendKey(2026, null, 'Gran Premio de la Ciudad de México'), '2026/gran-premio-de-la-ciudad-de-mexico')
+  // Testing and the Grand Prix at the same circuit in one season stay apart.
+  assert.strictEqual(weekendKey(2027, 'bahrain', 'ARAMCO PRE-SEASON TESTING'), '2027/bahrain-testing')
+  assert.strictEqual(weekendKey(2027, 'bahrain', 'GULF AIR BAHRAIN GRAND PRIX'), '2027/bahrain')
 })

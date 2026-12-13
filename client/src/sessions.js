@@ -70,7 +70,10 @@ export function slugify(value) {
     .replace(/^-+|-+$/g, '')
 }
 
-// "2026/losail": the season plus the circuit (or the name when no circuit is known). Used in #/<key> deep links.
+// "2026/losail": the season plus the circuit (or the name when no circuit is known). Used in #/<key> deep links,
+// Discord links, weather forecasts and calendar feed UIDs. Pre-season testing is often held at a circuit that also
+// has a Grand Prix that season (Bahrain), so it gets a key of its own: "2027/bahrain-testing".
 export function weekendKey(season, circuitId, name) {
-  return `${season}/${circuitId || slugify(name) || 'weekend'}`
+  const base = circuitId || slugify(name) || 'weekend'
+  return `${season}/${circuitId && /testing/i.test(String(name || '')) ? `${base}-testing` : base}`
 }

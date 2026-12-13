@@ -136,3 +136,12 @@ test('entries are stamped with the last calendar sync', () => {
   expect(text).toContain('DTSTAMP:20261213T210509Z');
   expect(buildCalendarFeed(weekend)).toContain('DTSTAMP:20261208T231718Z');
 });
+
+test('pre-season testing at a Grand Prix circuit keeps UIDs and links of its own', () => {
+  const testing = row(30, 'Practice 1 (TBC)', '2027-02-24T00:00:00.000Z', '2027-02-25T00:00:00.000Z', { name: 'ARAMCO PRE-SEASON TESTING', raw_summary: '🏎 FORMULA 1 ARAMCO PRE-SEASON TESTING 2027 - Practice 1 (TBC)' });
+  const events = eventsOf(buildCalendarFeed([testing, ...weekend], { namesByCircuit: names, siteUrl: 'https://f1.example.com' }));
+  expect(events[0].UID).toBe('2027-bahrain-testing-fp1@f1.example.com');
+  expect(events[0].URL).toBe('https://f1.example.com/#/2027/bahrain-testing/fp1');
+  expect(events[0].SUMMARY).toBe('Aramco Pre-Season Testing · Practice 1 (time TBC)');
+  expect(events[1].UID).toBe('2027-bahrain-fp1@f1.example.com');
+});

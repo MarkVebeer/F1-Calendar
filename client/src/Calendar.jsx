@@ -10,7 +10,8 @@ import { deviceTimeZone, useTimeZone } from './timezone'
 import { buildWeekendTimeline, groupBySeason, isWeekendFinished, selectVisibleWeekends } from './weekends'
 import { describeSession, isAllDay, isTimeTbc, weekendKey } from './sessions'
 import { addDays, allDayInZone, countdownParts, dateBlock, dayKey, formatDateRange, formatDay, formatTime, timeZoneCity, timeZoneLabel, titleCaseName } from './format'
-import { ChevronIcon, CloseIcon, SearchIcon, WeatherIcon, describeWeather } from './icons'
+import { CalendarIcon, ChevronIcon, CloseIcon, SearchIcon, WeatherIcon, describeWeather } from './icons'
+import { weekendFeedLink } from './feedLink'
 
 const DEFAULT_PAST_WEEKENDS_VISIBLE = 1
 const SOON_MS = 60 * 60 * 1000
@@ -296,6 +297,15 @@ function WeekendSheet({ weekend, highlight, nowMs, timeZone, weather, onClose, o
       <div className="sheet-body">
         {!weekend.isCustom && <TrackDrawing circuitId={grandPrix.circuit_id} name={weekend.title} className="sheet-track" />}
         <Schedule weekend={weekend} nowMs={nowMs} timeZone={timeZone} weather={weather} highlight={highlight} headingLevel={3} onOpenSettings={onOpenSettings} />
+        {!weekend.isCustom && weekend.endMs > nowMs && (
+          <a className="sheet-link" href={weekendFeedLink(weekend.linkKey)} download>
+            <span>
+              <span className="sheet-link-title">Add this weekend to your calendar</span>
+              <span className="sheet-link-meta">Every session as a file for Apple Calendar, Google Calendar or Outlook</span>
+            </span>
+            <CalendarIcon size={18} />
+          </a>
+        )}
         {hasResults(weekend, nowMs) && (
           <a className="sheet-link" href={`/results#/${weekend.linkKey}`} data-nav>
             <span>

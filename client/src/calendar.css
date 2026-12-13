@@ -452,10 +452,12 @@ body.cal-body {
   transition: filter 150ms var(--ease-out);
 }
 
-/* Beats the ".cal button { color: inherit }" reset, so filled buttons keep white text on the accent. */
+/* Beats the ".cal button { font: inherit; color: inherit }" reset, so a <button> looks like a link styled as one:
+   white text on the accent, and the button's own weight. */
 .cal .button,
 .sheet .button {
   color: var(--on-accent);
+  font-weight: 650;
 }
 
 .button:hover {
@@ -1254,8 +1256,9 @@ html:root.sheet-settling {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 60px;
-  padding: 10px 12px 10px 16px;
+  /* No fixed min-height: in the sheet's grid that would let the row shrink to it and cut a longer description.
+     A one-line title and description come to about 64px with this padding. */
+  padding: 11px 12px 11px 16px;
   background: var(--surface-2);
   border-radius: var(--radius-inner);
   text-decoration: none;
@@ -1425,6 +1428,70 @@ html:root.sheet-settling {
 .segment input:focus-visible + span {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
+}
+
+/* Two or four segments in a row, for the calendar feed's sessions and reminder. */
+.segmented--two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.segmented--four {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+/* Checkboxes in a segmented control read as toggles; a tick marks the ones that are on. */
+.segment input[type='checkbox']:checked + span::before {
+  content: '';
+  width: 9px;
+  height: 5px;
+  margin-right: 7px;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(-45deg);
+}
+
+.segment input[type='checkbox'] + span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.feed-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.feed-label {
+  padding: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.feed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.setting .feed-actions .button {
+  justify-self: auto;
+  gap: 6px;
+}
+
+.button--quiet,
+.cal .button--quiet,
+.sheet .button--quiet {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.feed-note {
+  font-size: 0.8125rem;
 }
 
 .zone-list {

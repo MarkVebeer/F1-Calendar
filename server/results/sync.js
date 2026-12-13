@@ -6,6 +6,7 @@
 // history from FIRST_SEASON on, newest first, spread over several runs by each source's per-run cap.
 
 const store = require('./store');
+const { summarizeWeather, bySession, roundWeather, saveRoundWeather } = require('./weather');
 const { createSources, SourceUnavailable } = require('./sources');
 const { JOLPICA_RESULT_KINDS, SESSIONS } = require('./sessions');
 const {
@@ -30,6 +31,9 @@ const JOLPICA_SESSIONS = ['race', 'q', 'sprint'];
 const OPENF1_SESSIONS = ['fp1', 'fp2', 'fp3', 'sq'];
 // OpenF1 serves a session for free from 30 minutes after it ends; Jolpica is usually updated within the hour.
 const FIRST_ASK_AFTER = { jolpica: 20 * MINUTE, openf1: 35 * MINUTE };
+// Weather requests per run, on top of the results' own: the history (about 100 weekends) fills in over a few
+// hours of runs, and a weekend in progress takes one or two.
+const WEATHER_PER_RUN = 8;
 
 function sessionEndMs(session) {
   return Date.parse(session.start) + (SESSIONS[session.key]?.minutes || 60) * MINUTE;
@@ -72,7 +76,8 @@ function createRun({ now, sources, log }) {
   const nowMs = now.getTime();
   const stamp = now.toISOString();
   const unavailable = new Map();
-  const summary = { sessions: 0, standings: 0, errors: 0 };
+  const summary = { sessions: 0, standings: 0, weather: 0, errors: 0 };
+  let weatherLeft = WEATHER_PER_RUN;
 
   // A source that is down, rate limited or out of requests for this run is left alone until the next run.
   async function ask(sourceName, request) {
@@ -293,6 +298,93 @@ function createRun({ now, sources, log }) {
     }
   }
 
+  // ---------- OpenF1: the weather each session was run in ----------
+
+  async function syncWeather(season, schedule, checks) {
+    if (season < FIRST_SEASON || weatherLeft <= 0) return;
+    const stored = new Map();
+    const due = [];
+    for (const round of [...schedule].reverse()) {
+      const finished = round.sessions.filter((entry) => entry.timeKnown && nowMs >= sessionEndMs(entry) + FIRST_ASK_AFTER.openf1);
+      if (finished.length === 0) continue;
+      const have = await roundWeather(season, round.round);
+      stored.set(round.round, have);
+      const complete = finished.every((entry) => Object.hasOwn(have, entry.key));
+      const endMs = Math.max(...finished.map(sessionEndMs));
+      if (isDue({ endMs, nowMs, check: checks.get(`${season}/${round.round}/weather`), have: complete, source: 'openf1', settlesQuickly: true })) {
+        due.push({ round, finished, complete });
+      }
+    }
+    if (due.length === 0) return;
+
+    const findMeeting = (data, round) => (data ? matchMeeting(round, data.meetings) : null);
+    const openf1Season = await loadOpenf1Season(season, (data) => due.some(({ round }) => !findMeeting(data, round)));
+    if (!openf1Season) return;
+
+    for (const { round, finished } of due) {
+      if (weatherLeft <= 0 || unavailable.has('OpenF1')) break;
+      const meeting = findMeeting(openf1Season, round);
+      const keys = meeting ? meetingSessionKeys(meeting.meeting_key, openf1Season.sessions) : {};
+      const times = new Map(openf1Season.sessions.map((session) => [session.session_key, session]));
+      const have = { ...stored.get(round.round) };
+      const wanted = finished.filter((entry) => keys[entry.key] && !Object.hasOwn(have, entry.key));
+
+      // A finished weekend in one request; while it is still running, OpenF1 refuses whole-meeting queries that
+      // touch the live session, so each finished session is read on its own.
+      const raceEntry = round.sessions.find((item) => item.key === 'race');
+      const weekendOver = raceEntry && nowMs > sessionEndMs(raceEntry) + FIRST_ASK_AFTER.openf1;
+      const readings = new Map();
+      let failed = false;
+      if (meeting && wanted.length > 1 && weekendOver) {
+        weatherLeft -= 1;
+        const answer = await ask('OpenF1', () => sources.openf1.weather({ meeting_key: meeting.meeting_key }));
+        if (!answer.value) failed = true;
+        else {
+          const split = bySession(answer.value);
+          for (const entry of wanted) readings.set(keys[entry.key], split.get(keys[entry.key]) || []);
+        }
+      } else if (meeting) {
+        for (const entry of wanted) {
+          if (weatherLeft <= 0) break;
+          weatherLeft -= 1;
+          const answer = await ask('OpenF1', () => sources.openf1.weather({ session_key: keys[entry.key] }));
+          if (!answer.value) {
+            failed = true;
+            break;
+          }
+          readings.set(keys[entry.key], answer.value);
+        }
+      }
+      if (failed && readings.size === 0) continue;
+
+      let added = 0;
+      for (const entry of wanted) {
+        const sessionKey = keys[entry.key];
+        if (!readings.has(sessionKey)) continue;
+        const session = times.get(sessionKey);
+        // Null when OpenF1 has no readings for it: asked, and nothing to show.
+        have[entry.key] = summarizeWeather(readings.get(sessionKey), { start: session?.date_start || entry.start, end: session?.date_end || new Date(sessionEndMs(entry)).toISOString() });
+        added += 1;
+      }
+      // A session OpenF1 does not list at all, once its weekend is over, has no weather to wait for either.
+      if (meeting && weekendOver) {
+        for (const entry of finished) {
+          if (!keys[entry.key] && !Object.hasOwn(have, entry.key)) {
+            have[entry.key] = null;
+            added += 1;
+          }
+        }
+      }
+      if (added > 0) {
+        await saveRoundWeather(season, round.round, have, stamp);
+        summary.weather += added;
+      }
+      // A weekend OpenF1 does not know (yet) is not done: it is looked at again later, without asking for weather.
+      const complete = Boolean(meeting) && finished.every((entry) => Object.hasOwn(have, entry.key));
+      await store.markChecked(`${season}/${round.round}/weather`, complete, stamp);
+    }
+  }
+
   async function syncSeason(season) {
     const schedule = await loadSchedule(season);
     if (schedule.length === 0) return;
@@ -302,6 +394,7 @@ function createRun({ now, sources, log }) {
     const missing = await syncJolpicaSessions(season, schedule, checks, index);
     await syncStandings(season, schedule, checks, index);
     await syncOpenf1(season, schedule, checks, index, missing);
+    await syncWeather(season, schedule, checks);
   }
 
   return {

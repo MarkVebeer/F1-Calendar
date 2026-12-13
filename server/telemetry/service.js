@@ -12,6 +12,7 @@ const { matchMeeting, meetingSessionKeys, openf1DriverInfo, rosterFromRows, iden
 const { SESSIONS, sessionName } = require('../results/sessions');
 const { FIRST_SEASON } = require('../results/sync');
 const { weekendKeys } = require('../results/api');
+const { roundWeather } = require('../results/weather');
 const { circuitFromMultiviewer, lapTrace, pitRows, raceControl, sessionLaps, settlePeriods, stintRows } = require('./process');
 
 const MINUTE = 60 * 1000;
@@ -243,6 +244,8 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
     const found = await findSession(season, weekend, sessionKey, gate);
     const document = await sessionDocument(found, gate);
     const shape = await circuit(found.session.circuit_key, season);
+    // The results sync reads the weather; with its reading a minute, for the conditions on each lap.
+    const weather = (await roundWeather(season, found.round.round, store))[sessionKey] || null;
     return {
       season,
       weekend: {
@@ -262,7 +265,8 @@ function createTelemetry({ store = storeModule, openf1 = sharedOpenf1, multiview
         end: document.end
       },
       ...document,
-      circuit: shape
+      circuit: shape,
+      weather
     };
   }
 

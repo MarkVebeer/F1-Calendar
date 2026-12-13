@@ -293,6 +293,17 @@ test('a session is read from OpenF1 once and then served from the cache', async 
   const second = await telemetry.session(2025, '24', 'race');
   assert.strictEqual(openf1.calls.length, 5, 'the second visitor is served from the cache');
   assert.deepStrictEqual(second.laps, first.laps);
+  // No weather stored for it yet.
+  assert.strictEqual(second.weather, null);
+});
+
+test('a session comes with the weather the results sync stored for it, reading by reading', async () => {
+  const store = fakeStore();
+  const race = { start: '2025-12-07T13:00:00.000Z', air: { min: 25, max: 26 }, track: { min: 30, max: 33 }, humidity: { min: 60, max: 64 }, windMax: 12, rain: null, series: [[0, 25.6, 32.9, 0], [1, 25.6, 32.8, 0]] };
+  await store.saveCache('weather/2025/24', { q: null, race }, '2025-12-07T16:00:00Z');
+  const telemetry = createTelemetry({ store, openf1: fakeOpenf1(), multiviewer, now: () => NOW, log: { warn() {} } });
+  assert.deepStrictEqual((await telemetry.session(2025, 'yas_marina', 'race')).weather, race);
+  assert.strictEqual((await telemetry.session(2025, 'yas_marina', 'q')).weather, null);
 });
 
 test('a session stored by an older version of the page is read again', async () => {

@@ -172,7 +172,9 @@ function createSources({ jolpicaBudget = 40, openf1Budget = 80 } = {}) {
       sessions: async (year) => (await openf1(`/sessions?year=${year}`, { emptyOn: OPENF1_EMPTY })) || [],
       // by: { meeting_key } for a whole weekend, or { session_key } for one session
       results: async (by) => (await openf1(`/session_result?${query(by)}`, { emptyOn: OPENF1_EMPTY })) || [],
-      drivers: async (by) => (await openf1(`/drivers?${query(by)}`, { emptyOn: OPENF1_EMPTY })) || []
+      drivers: async (by) => (await openf1(`/drivers?${query(by)}`, { emptyOn: OPENF1_EMPTY })) || [],
+      // by: { meeting_key } or { session_key }; about one reading a minute per session
+      weather: async (by) => (await openf1(`/weather?${query(by)}`, { emptyOn: OPENF1_EMPTY })) || []
     }
   };
 }

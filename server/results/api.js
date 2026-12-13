@@ -10,6 +10,7 @@ const express = require('express');
 const store = require('./store');
 const { SESSIONS, sessionName } = require('./sessions');
 const { sessionEndMs, FIRST_SEASON } = require('./sync');
+const { roundWeather, withoutSeries } = require('./weather');
 
 const WEEKEND_KEY_PATTERN = /^[a-z0-9_-]+$/;
 
@@ -111,7 +112,7 @@ async function weekendPayload(season, weekend, nowMs = Date.now()) {
   const round = schedule.find((item) => String(item.round) === weekend || keys.get(item.round) === weekend);
   if (!round) return null;
 
-  const storedSessions = await store.getSessions(season);
+  const [storedSessions, weather] = await Promise.all([store.getSessions(season), roundWeather(season, round.round)]);
   const colours = seasonColours(storedSessions);
   const stored = new Map(storedSessions.filter((item) => item.round === round.round).map((item) => [item.session, item]));
 
@@ -120,7 +121,12 @@ async function weekendPayload(season, weekend, nowMs = Date.now()) {
     ...describeRound(round, keys.get(round.round)),
     sessions: round.sessions.map((session) => {
       const item = stored.get(session.key);
-      return { ...describeSession(round, session, item, nowMs), rows: item ? item.rows.map(paint(colours)) : null };
+      return {
+        ...describeSession(round, session, item, nowMs),
+        rows: item ? item.rows.map(paint(colours)) : null,
+        // The conditions it was run in (see weather.js), or null while unknown.
+        weather: withoutSeries(weather[session.key] || null)
+      };
     })
   };
 }

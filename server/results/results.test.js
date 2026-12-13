@@ -11,6 +11,7 @@ const db = require('../db');
 const { syncResults, checkInterval } = require('./sync');
 const { SourceUnavailable } = require('./sources');
 const { seasonPayload, standingsPayload, weekendPayload, weekendKeys } = require('./api');
+const { roundWeather } = require('./weather');
 
 const quiet = { log() {}, warn() {}, error() {} };
 
@@ -106,7 +107,32 @@ function openf1Drivers() {
   })));
 }
 
-function fakeSources({ jolpica = jolpicaData(), failJolpica = false } = {}) {
+// When each OpenF1 session started, for its weather readings.
+const OPENF1_STARTS = {
+  1011: '2026-11-27T13:30:00Z', 1012: '2026-11-27T17:30:00Z', 1013: '2026-11-28T14:00:00Z', 1014: '2026-11-28T18:00:00Z', 1015: '2026-11-29T16:00:00Z',
+  1021: '2026-12-04T09:30:00Z', 1022: '2026-12-04T13:00:00Z', 1023: '2026-12-05T10:30:00Z', 1024: '2026-12-05T14:00:00Z', 1025: '2026-12-06T13:00:00Z'
+};
+
+// A reading a minute from a quarter of an hour before each session to two hours after its start, as OpenF1 has
+// them. Abu Dhabi qualifying (1024) gets six minutes of rain, practice 2 (1022) one stray rain reading, and
+// every session one track temperature the station missed (reported as 0).
+function openf1Weather(sessions = OPENF1_SESSIONS.map((session) => ({ ...session, start: OPENF1_STARTS[session.session_key] }))) {
+  const rows = [];
+  for (const { meeting_key, session_key, start } of sessions) {
+    const startMs = Date.parse(start);
+    for (let minute = -15; minute <= 120; minute += 1) {
+      rows.push({
+        meeting_key, session_key, date: new Date(startMs + minute * 60000 + 1234).toISOString(),
+        air_temperature: 26 + minute / 60, track_temperature: minute === 30 ? 0 : 34 + minute / 10,
+        humidity: 50, pressure: 1012, wind_direction: 200, wind_speed: 2 + minute / 60,
+        rainfall: (session_key === 1024 && minute >= 20 && minute < 26) || (session_key === 1022 && minute === 10) ? 1 : 0
+      });
+    }
+  }
+  return rows;
+}
+
+function fakeSources({ jolpica = jolpicaData(), failJolpica = false, failWeather = false, past = null } = {}) {
   const calls = [];
   const filterBy = (rows, by) => rows.filter((row) => (by.meeting_key ? row.meeting_key === by.meeting_key : row.session_key === by.session_key));
   const jolpicaCall = (entry, answer) => {
@@ -117,15 +143,20 @@ function fakeSources({ jolpica = jolpicaData(), failJolpica = false } = {}) {
   return {
     calls,
     jolpica: {
-      schedule: async (season) => jolpicaCall(['schedule', season], () => (season === 2026 ? SCHEDULE : [])),
-      results: async (season, session, round = null) => jolpicaCall(['results', session, round], () => (jolpica[session] || []).filter((entry) => round === null || Number(entry.round) === round)),
-      standings: async (season, round, kind) => jolpicaCall(['standings', round, kind], () => jolpica.standings[kind][round] || null)
+      schedule: async (season) => jolpicaCall(['schedule', season], () => (season === 2026 ? SCHEDULE : past?.season === season ? past.schedule : [])),
+      results: async (season, session, round = null) => jolpicaCall(['results', session, round], () => (season === 2026 ? jolpica[session] || [] : []).filter((entry) => round === null || Number(entry.round) === round)),
+      standings: async (season, round, kind) => jolpicaCall(['standings', round, kind], () => (season === 2026 ? jolpica.standings[kind][round] || null : null))
     },
     openf1: {
-      meetings: async (year) => { calls.push(['meetings', year]); return MEETINGS; },
-      sessions: async (year) => { calls.push(['sessions', year]); return OPENF1_SESSIONS; },
+      meetings: async (year) => { calls.push(['meetings', year]); return year === 2026 ? MEETINGS : past?.season === year ? past.meetings : []; },
+      sessions: async (year) => { calls.push(['sessions', year]); return year === 2026 ? OPENF1_SESSIONS : past?.season === year ? past.sessions : []; },
       results: async (by) => { calls.push(['openf1 results', by]); return filterBy(openf1Results(), by); },
-      drivers: async (by) => { calls.push(['openf1 drivers', by]); return filterBy(openf1Drivers(), by); }
+      drivers: async (by) => { calls.push(['openf1 drivers', by]); return filterBy(openf1Drivers(), by); },
+      weather: async (by) => {
+        calls.push(['weather', by]);
+        if (failWeather) throw new SourceUnavailable('OpenF1', 'OpenF1 rate limit reached');
+        return filterBy([...openf1Weather(), ...(past ? openf1Weather(past.sessions) : [])], by);
+      }
     }
   };
 }
@@ -147,7 +178,7 @@ test('a run asks only for sessions that have ended, and a second run asks for no
     '1/fp1/openf1', '1/q/jolpica', '1/race/jolpica', '1/sprint/jolpica', '1/sq/openf1',
     '2/fp1/openf1', '2/fp2/openf1'
   ]);
-  assert.deepStrictEqual(result, { sessions: 7, standings: 1, errors: 0, unavailable: [] });
+  assert.deepStrictEqual(result, { sessions: 7, standings: 1, weather: 7, errors: 0, unavailable: [] });
 
   const asked = sources.calls.map((call) => JSON.stringify(call));
   // The weekend in progress is read session by session; the finished one in one go.
@@ -257,6 +288,113 @@ test('standings after a round show places gained and points scored that weekend'
 
   const first = await standingsPayload(2026, 1);
   assert.deepStrictEqual([first.round, first.final, first.drivers[0].change, first.drivers[0].gained], [1, false, null, 40]);
+});
+
+const weatherCalls = (sources) => sources.calls.filter((call) => call[0] === 'weather').map((call) => call[1]);
+
+test('the weather of a session is read once it is over: session by session during the weekend, in one go after it', async () => {
+  const friday = fakeSources();
+  await sync('2026-12-05T11:45:00Z', friday);
+  // Abu Dhabi is still running, so its two finished practices one by one; Qatar is over: one request for it all.
+  assert.deepStrictEqual(weatherCalls(friday), [{ session_key: 1021 }, { session_key: 1022 }, { meeting_key: 101 }]);
+  assert.deepStrictEqual(Object.keys(await roundWeather(2026, 1)).sort(), ['fp1', 'q', 'race', 'sprint', 'sq']);
+
+  let abuDhabi = await roundWeather(2026, 2);
+  assert.deepStrictEqual(Object.keys(abuDhabi).sort(), ['fp1', 'fp2']);
+  const fp2 = abuDhabi.fp2;
+  // A single rain reading is not rain; the missed track temperature is left out rather than read as 0 °C.
+  assert.strictEqual(fp2.rain, null);
+  assert.deepStrictEqual([fp2.air, fp2.track, fp2.humidity], [{ min: 26, max: 27 }, { min: 34, max: 41 }, { min: 50, max: 50 }]);
+  assert.strictEqual(fp2.start, '2026-12-04T13:00:00.000Z');
+  // The hour of practice and ten minutes after it, a reading a minute (the readings are a second past the minute).
+  assert.deepStrictEqual([fp2.series.length, fp2.series[0], fp2.series[69]], [70, [0, 26, 34, 0], [69, 27.2, 40.9, 0]]);
+  assert.strictEqual(fp2.windMax, 11);
+
+  // Practice 3 is over: only it is asked for.
+  const saturday = fakeSources();
+  await sync('2026-12-05T12:10:00Z', saturday);
+  assert.deepStrictEqual(weatherCalls(saturday), [{ session_key: 1023 }]);
+
+  // After the race the rest of the weekend comes in one request.
+  const sunday = fakeSources();
+  await sync('2026-12-06T16:00:00Z', sunday);
+  assert.deepStrictEqual(weatherCalls(sunday), [{ meeting_key: 102 }]);
+  abuDhabi = await roundWeather(2026, 2);
+  assert.deepStrictEqual(Object.keys(abuDhabi).sort(), ['fp1', 'fp2', 'fp3', 'q', 'race']);
+  assert.deepStrictEqual(abuDhabi.q.rain, { minutes: 6, from: 20, to: 25 });
+  // The race runs two hours; its readings go on to ten minutes after that.
+  assert.strictEqual(abuDhabi.race.series.length, 121);
+
+  // The results page gets the summary of each session, without the readings.
+  const weekend = await weekendPayload(2026, 'yas_marina', Date.parse('2026-12-06T16:00:00Z'));
+  const qualifying = weekend.sessions.find((session) => session.key === 'q').weather;
+  assert.deepStrictEqual([qualifying.rain, qualifying.track, 'series' in qualifying], [{ minutes: 6, from: 20, to: 25 }, { min: 34, max: 41 }, false]);
+  const qatar = await weekendPayload(2026, 'losail', Date.parse('2026-12-06T16:00:00Z'));
+  assert.ok(qatar.sessions.every((session) => session.weather?.air));
+
+  const later = fakeSources();
+  await sync('2026-12-07T16:00:00Z', later);
+  assert.deepStrictEqual(weatherCalls(later), []);
+});
+
+test('the weather history fills in over several runs, and waits while OpenF1 is unavailable', async () => {
+  // A finished 2025 season of ten weekends with a race each.
+  const raceDay = (round) => new Date(Date.UTC(2025, 2, 2 + 7 * round)).toISOString().slice(0, 10);
+  const past = {
+    season: 2025,
+    schedule: Array.from({ length: 10 }, (_, index) => ({
+      season: '2025', round: String(index + 1), raceName: `Round ${index + 1} Grand Prix`, ...at(raceDay(index + 1), '13:00:00Z'),
+      Circuit: { circuitId: `circuit_${index + 1}`, circuitName: 'Circuit', Location: { locality: 'Town', country: 'Country' } }
+    })),
+    meetings: Array.from({ length: 10 }, (_, index) => ({
+      meeting_key: 201 + index, meeting_name: `Round ${index + 1} Grand Prix`, is_cancelled: false,
+      date_start: `${raceDay(index + 1)}T09:00:00+00:00`, date_end: `${raceDay(index + 1)}T15:00:00+00:00`
+    })),
+    sessions: Array.from({ length: 10 }, (_, index) => ({
+      meeting_key: 201 + index, session_key: 2001 + index, session_name: 'Race', is_cancelled: false, start: `${raceDay(index + 1)}T13:00:00Z`
+    }))
+  };
+
+  const unavailable = fakeSources({ past, failWeather: true });
+  const refused = await sync('2026-12-10T12:00:00Z', unavailable);
+  // One attempt, then OpenF1 is left alone for the run, and no weekend is marked as looked at.
+  assert.strictEqual(weatherCalls(unavailable).length, 1);
+  assert.deepStrictEqual(refused.unavailable, ['OpenF1']);
+  assert.deepStrictEqual(await roundWeather(2026, 2), {});
+
+  const first = fakeSources({ past });
+  const result = await sync('2026-12-10T12:15:00Z', first);
+  // Eight requests a run: this season's two weekends, then the newest six of 2025.
+  assert.deepStrictEqual(weatherCalls(first), [
+    { meeting_key: 102 }, { meeting_key: 101 },
+    ...[2010, 2009, 2008, 2007, 2006, 2005].map((key) => ({ session_key: key }))
+  ]);
+  assert.strictEqual(result.weather, 16);
+  assert.ok((await roundWeather(2025, 10)).race.air);
+
+  const second = fakeSources({ past });
+  await sync('2026-12-10T12:30:00Z', second);
+  assert.deepStrictEqual(weatherCalls(second), [2004, 2003, 2002, 2001].map((key) => ({ session_key: key })));
+
+  const third = fakeSources({ past });
+  await sync('2026-12-10T12:45:00Z', third);
+  assert.deepStrictEqual(weatherCalls(third), []);
+});
+
+test('a session OpenF1 has no weather for is stored as none, and not asked about again', async () => {
+  const sources = fakeSources();
+  sources.openf1.weather = async (by) => {
+    sources.calls.push(['weather', by]);
+    return openf1Weather().filter((row) => row.meeting_key === by.meeting_key && row.session_key !== 1013);
+  };
+  await sync('2026-12-02T12:00:00Z', sources);
+  const qatar = await roundWeather(2026, 1);
+  assert.strictEqual(qatar.sprint, null);
+  assert.ok(qatar.race.track);
+
+  const again = fakeSources();
+  await sync('2026-12-02T14:30:00Z', again);
+  assert.deepStrictEqual(weatherCalls(again), []);
 });
 
 test('a circuit visited twice in a season gets a key per round', () => {

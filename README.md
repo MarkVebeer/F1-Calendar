@@ -33,6 +33,7 @@ The website, API, background jobs and Discord bot all run in a single [Bun](http
 - Shows finished weekends in a dimmed style. An admin setting controls how many stay in the list.
 - Search by Grand Prix, country, city or circuit, including weekends hidden from the list.
 - Each visitor can pick a display timezone, remembered in their browser.
+- **Subscribe in your calendar app**: Settings → *Your calendar app* gives a feed for Apple Calendar, Google Calendar or Outlook, with the kinds of session and an optional reminder to choose. Sessions arrive in each calendar's own timezone, a session with no time yet is a whole-day entry, and a moved session updates the entry already there. A weekend's sheet also offers its sessions as a file to add once.
 
 **Results**
 - The classification of every session since 2023: practice, sprint qualifying, sprint, qualifying and race, with points, grid positions, gaps, lapped cars and retirements.
@@ -465,6 +466,7 @@ All routes are under `/api`. Admin routes need an admin session, and Discord rou
 | Method and path | Access | Purpose |
 |---|---|---|
 | `GET /races` | Public | All sessions and custom events |
+| `GET /calendar.ics` | Public | The sessions as an iCalendar feed to subscribe to (`webcal://<site>/api/calendar.ics`). `?sessions=` any of `race,q,sprint,sq,fp,testing`; `?reminder=<minutes>` adds an alarm; `?custom=0` leaves custom events out; `?weekend=<season>/<key>` gives one weekend as a file to save |
 | `GET /site-settings` | Public | Public list settings |
 | `GET /tracks/<id>.svg`, `GET /tracks/<id>.png` | Public | Track drawing |
 | `GET /tracks/meta` | Public | Track data attribution info |

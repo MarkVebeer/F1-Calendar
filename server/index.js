@@ -20,6 +20,8 @@ const { telemetryRouter } = require('./telemetry/api');
 const { liveEnabled, liveService } = require('./live');
 const { findTrackFile, loadRegistry } = require('./tracks/registry');
 const { syncCalendar, getSyncStatus } = require('./icsParser');
+const { buildCalendarFeed, parseFeedOptions, scheduleNames } = require('./calendarFeed');
+const resultsStore = require('./results/store');
 const { runDiscordNotifications } = require('./discordWorker');
 const { searchLocation, fetchBasicDayForecast, pickDayForecast, buildMeteogramImageUrl } = require('./meteoblueService');
 
@@ -295,6 +297,30 @@ app.get('/api/races', async (req, res) => {
   } catch (error) {
     console.error('Error fetching races:', error);
     res.status(500).json({ error: 'Failed to fetch races' });
+  }
+});
+
+// The calendar as a feed to subscribe to (webcal://<site>/api/calendar.ics), or one weekend's sessions to add once
+// (?weekend=2027/bahrain). Options: sessions=fp,sq,sprint,q,race,testing; reminder=<minutes before>; custom=0.
+// Under /api so the service worker never keeps it as the app's page.
+app.get('/api/calendar.ics', async (req, res) => {
+  try {
+    const options = parseFeedOptions(req.query);
+    const [events, seasons, sync] = await Promise.all([db.getAllEvents(), resultsStore.getSeasons(), getSyncStatus()]);
+    const body = buildCalendarFeed(events, {
+      options,
+      syncedAt: sync?.ok ? sync.at : null,
+      namesByCircuit: await scheduleNames(resultsStore, seasons),
+      siteUrl: process.env.PUBLIC_APP_URL || `${req.protocol}://${req.get('host')}`
+    });
+    res.set('Content-Type', 'text/calendar; charset=utf-8');
+    res.set('Cache-Control', 'public, max-age=900');
+    const file = options.weekend ? `f1-${options.weekend.replace('/', '-')}.ics` : 'f1-calendar.ics';
+    res.set('Content-Disposition', `${options.weekend ? 'attachment' : 'inline'}; filename="${file}"`);
+    res.send(body);
+  } catch (error) {
+    console.error('Error building the calendar feed:', error);
+    res.status(500).type('text/plain').send('The calendar feed could not be built.');
   }
 });
 

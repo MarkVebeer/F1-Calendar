@@ -60,6 +60,8 @@ test('countdown parts and title-cased names', () => {
   assert.strictEqual(titleCaseName('STC SAUDI ARABIAN GRAND PRIX'), 'STC Saudi Arabian Grand Prix')
   assert.strictEqual(titleCaseName('AWS GRAND PRIX DU CANADA'), 'AWS Grand Prix du Canada')
   assert.strictEqual(titleCaseName('TAG HEUER BRITISH GRAND PRIX'), 'TAG Heuer British Grand Prix')
+  assert.strictEqual(titleCaseName('ARAMCO PRE-SEASON TESTING'), 'Aramco Pre-Season Testing')
+  assert.strictEqual(titleCaseName('GRAN PREMIO DELL\'EMILIA-ROMAGNA'), "Gran Premio dell'Emilia-Romagna")
 })
 
 test('date blocks keep a three-letter month column', () => {

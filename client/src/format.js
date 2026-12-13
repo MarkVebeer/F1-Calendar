@@ -150,10 +150,15 @@ export function titleCaseName(name) {
     .filter(Boolean)
     .map((word, index) => {
       if (ACRONYMS.has(word)) return word.toUpperCase()
-      const apostrophe = word.match(/^([a-z]')(.+)$/)
-      if (apostrophe) return `${index === 0 ? apostrophe[1].toUpperCase() : apostrophe[1]}${apostrophe[2][0].toUpperCase()}${apostrophe[2].slice(1)}`
+      // Elisions stay small, the word after them is capitalised: "d'Italia", "dell'Emilia-Romagna".
+      const apostrophe = word.match(/^([a-z]{1,4}')(.+)$/)
+      if (apostrophe) {
+        const lead = index === 0 ? apostrophe[1][0].toUpperCase() + apostrophe[1].slice(1) : apostrophe[1]
+        return lead + apostrophe[2].split('-').map((part) => (part ? part[0].toUpperCase() + part.slice(1) : part)).join('-')
+      }
       if (index > 0 && SMALL_WORDS.has(word)) return word
-      return word[0].toUpperCase() + word.slice(1)
+      // Each part of a hyphenated word, as F1 writes them: "Pre-Season", "Emilia-Romagna".
+      return word.split('-').map((part) => (part ? part[0].toUpperCase() + part.slice(1) : part)).join('-')
     })
     .join(' ')
 }
